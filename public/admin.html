@@ -29,6 +29,16 @@
   .grad-text { background: linear-gradient(90deg, #065f46, #0f766e 55%, #4d7c0f); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .card { background: #fff; border: 1px solid #e7e5e4; border-radius: 1rem; padding: 1.25rem; }
   .dropping { outline: 2px dashed var(--tab, #0f766e); outline-offset: 4px; }
+  /* 還沒存成一場時，按了要一場存好的參訪才做得了的事：跳到缺的那一格、框起來幾秒（needVisit） */
+  .need, .need:focus, .need:focus-visible { outline: 3px solid #b91c1c !important; outline-offset: 3px; border-radius: 6px; }
+  /* 第 3 步海報用的主賓照片：照原本的比例縮小來看（不裁切） */
+  .gp figure { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .gp img { display: block; height: 132px; width: auto; max-width: 220px; object-fit: contain; border-radius: 8px; border: 1px solid #d6d3d1; background: #f5f5f4; }
+  .gp-cands { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .gp-own { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .gp-own input[type=text] { width: min(18rem, 100%); }
+  .gp-pick img { border: 3px solid #047857; }
+  #saveInfo .gap { color: #b91c1c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
   .att-thumb { flex: none; height: 3rem; width: 3rem; object-fit: contain; border: 1px solid #e7e5e4; border-radius: .35rem; background: #f5f5f4; }
   .att-doc { display: inline-flex; align-items: center; justify-content: center; font-size: .7rem; color: #57534e; }
   /* 卡片標題掛一條分頁色的細線；開頭有號碼的（1./動作一）改用圓形號碼，不重複標兩次 */
@@ -195,6 +205,13 @@
       </div>
       <p class="muted">用網路查這個單位與名單上的人的公開專業資料，整理出<b>可能的參訪目的</b>、可能最想看哪幾間、可以先準備什麼。只給主辦端看，不會出現在來賓專頁或信裡。查完自己會出現在下面，不必再按一次。</p>
       <div id="background" class="space-y-3"></div>
+      <!-- 海報用的主賓照片（明確要求：「收集分析參訪者的背景的時候要同時抓取他們的照片放到海報中去製作」）：
+           查背景時伺服器順便到主賓的官方個人頁找（netlify/lib/guestphotos.mts），**按了「用這張」才上海報**；找不到就上傳或貼網址 -->
+      <div id="guestPhotosBox" class="space-y-2 border-t border-stone-200 pt-3" hidden>
+        <div class="flex flex-wrap items-baseline gap-2"><div class="f mb-0">海報用的主賓照片</div><span class="muted text-sm" id="guestPhotosInfo"></span></div>
+        <p class="muted text-sm">查背景時順便到主賓在所屬單位官網上的個人頁找照片。<b>確認是本人才按「用這張」</b>，才會放上第 7 步的歡迎海報；找不到或不對，就上傳對方提供的照片，或貼官網上那張照片的網址。海報上的主賓都有照片才會放照片。</p>
+        <div id="guestPhotos" class="space-y-4"></div>
+      </div>
     </div>
 
     <div class="card space-y-3" id="noticeCard">
@@ -309,11 +326,12 @@
          之後名稱、日期或印上去的流程改了，這裡與進度線就說要重印（lib/visit.mjs posterFingerprint／staleOutputs）。 -->
     <div class="card space-y-3" id="posterCard">
       <h2 class="font-semibold"><span class="num">7</span>歡迎海報 <span class="muted font-normal">A1，來訪前兩個工作天送印</span></h2>
-      <p class="muted">擺在中心入口的 A1 直式海報：<b>英文為主、來訪者的語言為輔</b>（英語來賓配中文），寫單位、主賓與日期；議程、QR 可以不放，色調三選一。字照第 2 步的欄位，<b>不翻譯對方的名稱</b>——單位的當地語名稱要是對方自己的寫法才會印。輸出之後名稱、日期或流程又改了，這裡會說要重印。</p>
+      <p class="muted">擺在中心入口的 A1 直式海報：<b>英文為主、來訪者的語言為輔</b>（英語來賓配中文），寫單位、主賓與日期（主賓都有第 3 步確認過的照片就放照片）；議程、照片、QR 可以不放，色調三選一。字照第 2 步的欄位，<b>不翻譯對方的名稱</b>——單位的當地語名稱要是對方自己的寫法才會印。輸出之後名稱、日期或流程又改了，這裡會說要重印。</p>
       <div class="flex flex-wrap gap-2 items-center">
         <button class="btn" id="posterOpen" type="button" title="在新分頁打開這一場的海報：調好議程、主賓、QR、色調，再列印成 A1 的 PDF">打開海報</button>
         <span class="muted" id="posterInfo"></span>
       </div>
+      <p class="text-sm" id="posterPhotos"></p>
     </div>
 
     <div class="card space-y-2">
@@ -1028,6 +1046,7 @@
     // 不然慢的那一輪後回來，畫面上的資料會跟上面選的那一場對不起來
     const seq = (selectVisit.seq = (selectVisit.seq || 0) + 1);
     const stale = () => seq !== selectVisit.seq;
+    state.afterSave = null; // 「填好就接著擬通告」是上一場的事，換一場就作廢（needVisit）
     // 特殊狀況那一格正在打字時不會被重填（fillSpecialNotes）；換一場就要換掉，不能把上一場的字帶過來
     // （Safari 點按鈕不會把游標從那一格拿走）
     if (document.activeElement === $("specialNotes")) $("specialNotes").blur();
@@ -1079,6 +1098,7 @@
     showOrgMissing();
     renderProgress(v);
     if (state.saved) showSaved(v);
+    else renderUnsaved();
     renderPastVisits();
   }
   /**
@@ -1342,6 +1362,10 @@
   // ── 訪前：訪客背景研判（訪前功課） ──
   const ROOM_LABEL = { 301: "301 智能室", 302: "302 規劃室", 303: "303 模擬室", 304: "304 全景影院", 305: "305 IVR" };
   function renderBackground(b) {
+    renderBackgroundBody(b);
+    renderGuestPhotos(); // 查到的候選照片在 background.photos：研判換了，照片那一塊跟著換
+  }
+  function renderBackgroundBody(b) {
     const box = $("background");
     if (b && b.status === "running") {
       box.innerHTML = `<p class="muted">查資料中……AI 要讀幾個網頁，大約一到三分鐘，查完會直接出現在這裡。</p>`;
@@ -1371,6 +1395,9 @@
     if (state.visit) state.visit.background = b;
     renderBackground(b);
     await saveVisit();
+    // 還沒存成一場也查得了（查的是畫面上這一份）：查完說一聲還缺哪一格，不然看起來像這一場已經在處理了
+    const gaps = state.saved ? null : unsavedGaps();
+    if (gaps?.length) return flash(t("背景研判完成。") + t(gapSentence(gaps)) + t("填上就會自己存。"), "err");
     flash("背景研判完成，請自己再判斷一次");
   });
   /**
@@ -1398,6 +1425,140 @@
     }
     $("researchInfo").textContent = "等了十五分鐘還沒查完，請再按一次";
   }
+
+  /**
+   * ── 訪前第 3 步：海報用的主賓照片 ──
+   * 明確要求：「收集分析參訪者的背景的時候要同時抓取他們的照片放到海報中去製作」。查背景時伺服器順便到主賓在
+   * 所屬單位官網上的個人頁找照片（netlify/lib/guestphotos.mts，候選在 visit.background.photos）；
+   * **按了「用這張」才上海報**（visit.guest_photos，只有 /api/guest-photos 在寫）——同名同姓認錯人的話，A1 印出去就收不回來。
+   * 找不到或不對：上傳對方提供的照片，或貼官網上那張照片的網址（伺服器下載存一份）。
+   * 只列海報上印的那幾位主賓（public/lib/poster.mjs posterPeople），名字照那一份的 samePerson 對。
+   */
+  let posterMod = null;
+  const posterLib = () => (posterMod = posterMod || import("/lib/poster.mjs").catch((e) => { posterMod = null; throw e; }));
+  const PHOTO_SOFT_PX = 300; // 短邊少於這個：印在海報上（照片高約 7 公分）會有點糊——海報頁照實際印的大小另外算一次
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+  const sameFile = (a, b) => String(a || "").split("/").pop() === String(b || "").split("/").pop(); // 暫存的候選選了會複製一份，檔名一樣
+  async function renderGuestPhotos() {
+    let P;
+    try { P = await posterLib(); } catch (e) { return; }
+    const people = P.posterPeople(readForm().guests);
+    const found = state.visit?.background?.photos || [];
+    const chosen = state.visit?.guest_photos || [];
+    const researched = !!state.visit?.background?.researched_at;
+    $("guestPhotosBox").hidden = !people.length;
+    const html = people.map((g) => {
+      const pick = P.photoFor(g.name, chosen);
+      const mine = found.find((x) => P.samePerson(x.name, g.name)) || {};
+      const cands = (mine.candidates || []).filter((c) => !(pick && sameFile(pick.key, c.key)));
+      const where = pick?.page || mine.page || "";
+      const source = where ? `<span>照片來源：</span><a class="underline" target="_blank" rel="noopener" href="${esc(where)}">${esc(hostOf(where))}</a>`
+        : pick ? (pick.by === "upload" ? "<span>自己上傳的</span>" : "")
+        : researched ? "<span>沒在官網找到他的照片：上傳一張，或貼官網上那張照片的網址</span>" : "<span>按上面的「AI 查訪客背景」會順便到官網找他的照片</span>";
+      return `<div class="gp space-y-2" data-person="${esc(g.name)}">
+        <div class="text-sm"><b>${esc(g.name)}</b> <span class="muted">${esc(g.title || "")}</span></div>
+        <div class="gp-cands">
+          ${pick ? `<figure class="gp-pick"><img src="${esc(mediaUrl(pick.key))}" alt="" width="${pick.w || ""}" height="${pick.h || ""}"><figcaption><span class="ok">✓ 用在海報上</span> <button type="button" class="muted underline" data-photo-clear>不要這張</button></figcaption></figure>` : ""}
+          ${cands.map((c) => `<figure class="gp-cand"><img src="${esc(mediaUrl(c.key))}" alt="" width="${c.w || ""}" height="${c.h || ""}" loading="lazy"><figcaption><button type="button" class="btn btn-soft" data-photo-use="${esc(c.key)}" title="確認是本人：放上第 7 步的歡迎海報">${pick ? "換成這張" : "用這張"}</button></figcaption></figure>`).join("")}
+        </div>
+        ${pick && Math.min(pick.w || 0, pick.h || 0) && Math.min(pick.w, pick.h) < PHOTO_SOFT_PX ? `<p class="text-sm text-amber-700">這張照片比較小（${pick.w}×${pick.h} 像素），印在 A1 上會有點糊；請對方提供大一點的最好。</p>` : ""}
+        <p class="muted text-sm">${source}</p>
+        <div class="gp-own">
+          <button type="button" class="btn btn-soft" data-photo-pick title="上傳對方提供的照片（iPhone 的 HEIC 也可以，會先轉成 JPEG）">上傳照片</button>
+          <input type="file" accept="image/*" hidden data-photo-file>
+          <input type="text" inputmode="url" placeholder="或貼官網上那張照片的網址" data-photo-url>
+          <button type="button" class="btn btn-soft" data-photo-link>用這個網址</button>
+        </div>
+      </div>`;
+    }).join("");
+    // 每一次自動存檔回來都會走到這裡：一樣就不重畫（照片不閃、打到一半的網址不被洗掉）；要重畫就把打到一半的網址與游標放回去
+    const box = $("guestPhotos");
+    if (renderGuestPhotos.html !== html) {
+      const typed = Object.fromEntries([...box.querySelectorAll("[data-person]")].map((row) => [row.dataset.person, row.querySelector("[data-photo-url]")?.value || ""]));
+      const focused = document.activeElement?.matches?.("[data-photo-url]") ? document.activeElement.closest("[data-person]")?.dataset.person : null;
+      box.innerHTML = html;
+      renderGuestPhotos.html = html;
+      for (const row of box.querySelectorAll("[data-person]")) {
+        const input = row.querySelector("[data-photo-url]");
+        if (typed[row.dataset.person]) input.value = typed[row.dataset.person];
+        if (focused === row.dataset.person) input.focus();
+      }
+    }
+    renderPosterPhotos(P, people);
+  }
+  /** 第 7 步那一行：海報上的主賓照片齊了沒（都有才會放照片）。 */
+  function renderPosterPhotos(P, people) {
+    const el = $("posterPhotos");
+    if (!people.length) { el.innerHTML = `<span class="muted">名單上沒有標「主賓」：海報上不印人名，也不放照片。</span>`; return; }
+    const chosen = state.visit?.guest_photos || [];
+    const missing = people.filter((g) => !P.photoFor(g.name, chosen));
+    el.innerHTML = !missing.length
+      ? `<span class="ok">✓ 主賓照片都有了，海報上會放</span>`
+      : `<span>主賓照片：</span><span class="muted">還沒有</span> <span translate="no">${esc(missing.map((g) => g.name).join("、"))}</span><span class="muted">（海報上的主賓都有照片才會放照片）</span> <button type="button" class="muted underline" data-go-photos>到第 3 步挑照片</button>`;
+  }
+  $("posterPhotos").addEventListener("click", (e) => { if (e.target.closest("[data-go-photos]")) { $("guestPhotosBox").scrollIntoView({ behavior: "smooth", block: "center" }); } });
+  // 名單上改了誰是主賓、改了名字：照片那一塊跟著換（海報上印誰就列誰）
+  $("guestTable").addEventListener("change", () => renderGuestPhotos());
+  /** 用這張／不要這張／上傳／貼網址：都要一場存好的參訪（還沒存成一場就說缺哪一格，填好了接著做）。 */
+  async function saveGuestPhoto(name, what) {
+    const id = await needVisit(() => saveGuestPhoto(name, what));
+    if (!id) return;
+    const note = (m) => { $("guestPhotosInfo").textContent = m; };
+    let body;
+    if (what.file) {
+      try {
+        const lib = await photoLib();
+        const out = await lib.shrinkPhoto(what.file, { edge: 2400, quality: 0.9, note, reload: "請重新整理後台再試一次" }); // HEIC 先轉 JPEG、太大的縮到長邊 2400
+        body = new FormData();
+        body.append("visit_id", id); body.append("name", name); body.append("file", out.file, out.name);
+      } catch (e) { note(""); return flash(String(e?.message || e), "err"); }
+      note("上傳中…");
+    } else {
+      body = { visit_id: id, name, ...what };
+      note(what.url ? "下載照片中…" : "");
+    }
+    const r = await api("/api/guest-photos", { method: "POST", body });
+    note("");
+    if (!r.ok) return flash(r.error || "照片沒有存起來", "err");
+    if (state.visit?.visit_id === id) {
+      state.visit.guest_photos = r.guest_photos;
+      state.stale = r.stale || state.stale;
+      renderProgress(state.visit);
+      renderPoster(state.visit);
+    }
+    if (what.url) for (const row of $("guestPhotos").querySelectorAll("[data-person]")) if (row.dataset.person === name) row.querySelector("[data-photo-url]").value = ""; // 用過的網址清掉
+    await renderGuestPhotos();
+    flash(what.key === "" ? "這一位的照片拿掉了" : "照片放上海報了");
+  }
+  $("guestPhotos").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-person]");
+    if (!row) return;
+    const name = row.dataset.person;
+    const use = e.target.closest("[data-photo-use]");
+    if (use) return void saveGuestPhoto(name, { key: use.dataset.photoUse });
+    if (e.target.closest("[data-photo-clear]")) return void saveGuestPhoto(name, { key: "" });
+    if (e.target.closest("[data-photo-pick]")) return void row.querySelector("[data-photo-file]").click();
+    if (e.target.closest("[data-photo-link]")) {
+      const url = row.querySelector("[data-photo-url]").value.trim();
+      if (!/^https?:\/\/\S+$/i.test(url)) return flash("請貼完整的圖片網址（https://…）", "err");
+      return void saveGuestPhoto(name, { url });
+    }
+  });
+  // 這一塊打的網址、選的檔案不是表單的欄位：不要觸發「訪前」分頁的自動存檔
+  $("guestPhotos").addEventListener("input", (e) => e.stopPropagation());
+  $("guestPhotos").addEventListener("change", (e) => {
+    e.stopPropagation();
+    const input = e.target.closest("[data-photo-file]");
+    if (!input) return;
+    const file = input.files[0];
+    input.value = "";
+    if (file) saveGuestPhoto(input.closest("[data-person]").dataset.person, { file });
+  });
+  $("guestPhotos").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.matches("[data-photo-url]")) return;
+    e.preventDefault();
+    e.target.closest("[data-person]").querySelector("[data-photo-link]").click();
+  });
 
   // ── 訪前：AI 抽取（email、簡訊／LINE 的手機截圖、名單檔）──
   /**
@@ -1591,6 +1752,10 @@
     // 對方在信裡說他們也要報告：那一段排進今日流程（接在總體介紹後面），不必等人發現少了
     if (out.guest_talk) addGuestTalkRow(out.guest_talk);
     await saveVisit();
+    // 讀完了卻存不成一場（信裡沒寫哪一天最常見）：當場說缺哪一格、跳過去——以前只說「抽取完成」，
+    // 人就往下查背景、擬通告，到第 4 步才碰到「請先選一場參訪」
+    const gaps = state.saved ? null : unsavedGaps();
+    if (gaps?.length) { flash(t("讀完了。") + t(gapSentence(gaps)) + t("填上就會自己存。"), "err"); return jumpTo(gaps[0].field); }
     flash("抽取完成，請逐項確認（尤其是名單的 email）");
   }
   /**
@@ -1615,11 +1780,70 @@
     const filled = $("guestTable").tBodies[0].rows.length || $("purpose").value.trim();
     $("orgMissing").hidden = !!state.saved || orgTyped() || !filled;
   }
+  /**
+   * 這一場還沒存成一場、**而且已經開始處理了**（讀了信、填了名單或目的、查了背景）：還缺哪幾格。
+   * 沒開始處理（「＋ 新的一場」空白的表單）回 null；兩格都有了回 []（多半是存檔還在路上，或剛才沒存成）。
+   *
+   * 以前要一場存好的參訪才做得了的事（擬通告、回報、確認信、海報）只說「請先選一場參訪」——人明明正在處理這一場：
+   * 讀完信、AI 也查完背景了，只是信裡沒寫哪一天，表單一直停在草稿。實際回報：「都已經在進行參訪的分析了，
+   * 他怎麼還會要我選一場參訪」（那天早上讀了三次信、查了兩次背景，日期一直空著，一場都沒建成）。
+   */
+  function unsavedGaps() {
+    if (state.saved) return null;
+    const v = readForm();
+    const read = orgTyped() || (v.guests || []).length || v.purpose || (v.interests || []).length || v.background?.org_profile;
+    if (!read) return $("emailText").value.trim() ? [{ field: "extractBtn" }] : null; // 貼了信還沒讀
+    const gaps = [];
+    if (!$("date").value) gaps.push({ field: "date", label: "參訪日期" });
+    if (!orgTyped()) gaps.push({ field: "orgName", label: "單位名稱" });
+    return gaps;
+  }
+  /** 「這一場還沒存起來：還缺參訪日期。」——缺哪幾格就說哪幾格（每一種都是翻譯表裡的一整句）。 */
+  const gapSentence = (gaps) => (gaps[0]?.field === "extractBtn" ? "這一場還沒存起來：先在第 1 步按「AI 抽取」讀信。" : `這一場還沒存起來：還缺${gaps.map((g) => g.label).join("與")}。`);
+  /** 「這一場」那一行：還沒存成一場時一直掛著缺哪一格（點一下跳過去）——第 2 步日期底下那一行紅字，人在第 4 步時看不到。 */
+  function renderUnsaved() {
+    if (state.saved || state.draftOffer) return; // 「有一份還沒存成一場的草稿」那一句也寫在這一格
+    const gaps = unsavedGaps();
+    if (!gaps?.length) { if (!scheduleSave.pending && !saveVisit.running) $("saveInfo").textContent = ""; return; }
+    const text = gaps[0].field === "extractBtn" ? "還沒存成一場：先讀信" : `還沒存成一場：還缺${gaps.map((g) => g.label).join("與")}`;
+    $("saveInfo").innerHTML = `<button type="button" class="gap" data-gap="${gaps[0].field}" title="${esc(t("跳到要填的那一格"))}">${esc(t(text))}</button>`;
+  }
+  $("saveInfo").addEventListener("click", (e) => { const b = e.target.closest("[data-gap]"); if (b) jumpTo(b.dataset.gap); });
+  /** 跳到要填的那一格（換到「訪前」分頁、捲過去、游標放進去、紅框框幾秒）。 */
+  function jumpTo(field) {
+    if (currentTab() !== "pre") showTab("pre");
+    const el = $(field);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
+    el.classList.add("need");
+    clearTimeout(jumpTo.t);
+    jumpTo.t = setTimeout(() => el.classList.remove("need"), 4000);
+  }
+  /**
+   * 要一場**存好的**參訪才做得了的事（擬通告、回報、確認信、海報）先叫這一支：還在等的改動先存出去，
+   * 回傳 visit_id。還沒存成一場就說**缺哪一格**、跳過去，回空字串；給了 then 的話，那一格填好、
+   * 自動存成一場之後**接著做**（十分鐘內有效，換一場就作廢）——不必再找一次那顆鍵。
+   * 表單是空的（還沒開始處理任何一場）才說「請先選一場參訪」。
+   */
+  async function needVisit(then) {
+    await flushSave();
+    if ($("visitSelect").value) return $("visitSelect").value;
+    const gaps = unsavedGaps();
+    if (gaps && !gaps.length) { await saveVisit(); return $("visitSelect").value; } // 兩格都有了：再存一次（沒存成會自己說原因）
+    if (!gaps) { flash("請先在上面選一場參訪，或在「訪前」第 1 步貼來信建一場", "err"); return ""; }
+    const reading = gaps[0].field === "extractBtn";
+    state.afterSave = then && !reading ? { run: then, at: Date.now() } : null;
+    flash(t(gapSentence(gaps)) + (reading ? "" : t(state.afterSave ? "填上就會自己存，接著把剛才按的那一件做完。" : "填上就會自己存，存好再按一次。")), "err");
+    jumpTo(gaps[0].field);
+    renderUnsaved();
+    return "";
+  }
   function scheduleSave() {
     showDateMissing();
     showOrgMissing();
     // 連單位名稱或日期都還沒有，算不出 visit_id（日期＋代碼）：整份表單先暫存，填上了就存
-    if (!orgTyped() || !$("date").value) return queueDraft();
+    if (!orgTyped() || !$("date").value) { queueDraft(); renderUnsaved(); return; }
     clearTimeout(scheduleSave.t);
     scheduleSave.pending = true;
     $("saveInfo").textContent = "存檔中…";
@@ -1639,8 +1863,8 @@
     clearTimeout(scheduleSave.t);
     scheduleSave.pending = false;
     const v = readForm();
-    if (!orgLabel(v.org)) { showOrgMissing(); return; }
-    if (!v.date) { showDateMissing(); return queueDraft(); } // 讀信讀不到日期：不要拿今天建一場，等人填
+    if (!orgLabel(v.org)) { showOrgMissing(); renderUnsaved(); return; }
+    if (!v.date) { showDateMissing(); queueDraft(); renderUnsaved(); return; } // 讀信讀不到日期：不要拿今天建一場，等人填
     if (saveVisit.running) { scheduleSave.t = setTimeout(saveVisit, AUTOSAVE_DELAY); return; } // 上一次還沒回來，等一下再存
     saveVisit.running = true;
     try {
@@ -1659,6 +1883,10 @@
       else if (r.renamed_from) flash(`網址改成 ${r.visit.visit_id}`);
       // 研究室剛在支援人力表上填了分鐘（伺服器已經排進行程），畫面上這一份還沒看過：說一聲為什麼行程變了
       else if ((r.rota_applied || []).length) flash(`${r.rota_applied.join("、")} 剛在支援人力表上填了分鐘，行程已經照著排好`);
+      // 剛才按了「AI 擬通告」之類、被擋下來說缺哪一格的：填好、存成一場了，接著做（needVisit）
+      const then = first && state.afterSave;
+      state.afterSave = null;
+      if (then && Date.now() - then.at < 10 * 60000) setTimeout(then.run, 0); // 等這一次存檔收尾（running 放掉）再開始
     } finally {
       saveVisit.running = false;
     }
@@ -1981,7 +2209,8 @@
   // 從海報那一頁回來（剛剛可能印了一次）：重讀這一場的海報紀錄，進度線與第 7 步才跟得上
   let posterOpened = false;
   $("posterOpen").onclick = () => {
-    if (!state.saved || !state.visit?.visit_id) return flash("先存成一場（填上單位名稱與日期）才能做海報", "err");
+    // 還沒存成一場：說缺哪一格、跳過去。新分頁要在按下去的那一刻開（不然會被擋），所以存好了要再按一次
+    if (!state.saved || !state.visit?.visit_id) return void needVisit().then((id) => { if (id) flash("存好了，再按一次「打開海報」"); });
     posterOpened = true;
     window.open(`/poster.html?visit=${encodeURIComponent(state.visit.visit_id)}`, "_blank", "noopener");
   };
@@ -1998,7 +2227,9 @@
     $("afterSave").hidden = false;
     $("pageLink").textContent = v.page_url; $("pageLink").href = v.page_url;
     $("qr").innerHTML = ""; if (window.QRCode) new QRCode($("qr"), { text: v.page_url, width: 128, height: 128 });
-    $("saveInfo").textContent = `已存 ${(v.updated_at || "").slice(11, 16)}`;
+    // 這台電腦的時間（台北）：updated_at 是 UTC，以前直接切字串，中午存的寫成「已存 04:18」
+    const at = new Date(v.updated_at || "");
+    $("saveInfo").textContent = `已存 ${Number.isFinite(at.getTime()) ? at.toTimeString().slice(0, 5) : ""}`;
   }
   $("copyLink").onclick = () => copy(state.visit.page_url);
 
@@ -2869,7 +3100,8 @@
   for (const id of ["confirmRecipients", "thanksRecipients"]) $(id)?.addEventListener("change", updateSendCounts);
   async function loadRecipients() {
     const id = $("visitSelect").value;
-    if (!id) { for (const box of recipientBoxes()) box.innerHTML = `<p class="muted">請先在上面選一場參訪。</p>`; return; }
+    // 還沒存成一場（讀完信、日期還空著）：不要叫人「選一場」，他正在處理的就是這一場
+    if (!id) { const text = unsavedGaps() ? "存成一場之後，名單上的人會列在這裡。" : "請先在上面選一場參訪。"; for (const box of recipientBoxes()) box.innerHTML = `<p class="muted">${esc(text)}</p>`; return; }
     const [rec, v] = await Promise.all([api("/api/letter", { method: "POST", body: { visit_id: id, action: "recipients" } }), api(`/api/visits?id=${encodeURIComponent(id)}`)]);
     if (rec.ok) { state.thanksRecipients = rec.recipients; renderRecipients(); }
     if (!v.ok) return;
@@ -2952,14 +3184,16 @@
   });
   $("copyThanks").onclick = () => copy(`${$("thanksSubject").value}\n\n${$("thanksBody").value}`);
   $("copyConfirm").onclick = () => copy(`${$("confirmSubject").value}\n\n${$("confirmBody").value}`);
-  $("confirmLetterBtn").onclick = () => busy($("confirmLetterBtn"), async () => {
-    await flushSave(); // 剛改的行程要先存到，信裡才是新的
-    const r = await runJob("/api/letter", { visit_id: $("visitSelect").value, kind: "confirmation", sender: $("confirmSender").value }, noteInto("confirmLetterInfo"), "AI 草擬中……大約一分鐘。");
+  const draftConfirmation = () => busy($("confirmLetterBtn"), async () => {
+    const id = await needVisit(draftConfirmation); // 剛改的行程要先存到，信裡才是新的；還沒存成一場就說缺哪一格
+    if (!id) return;
+    const r = await runJob("/api/letter", { visit_id: id, kind: "confirmation", sender: $("confirmSender").value }, noteInto("confirmLetterInfo"), "AI 草擬中……大約一分鐘。");
     if (!r) return;
     $("confirmSubject").value = r.draft.subject; $("confirmBody").value = r.draft.body;
     state.thanksRecipients = r.recipients; renderRecipients();
     rebase(LETTER_FIELDS); queueDraft(); applyDraft(); refreshLetters($("visitSelect").value);
   });
+  $("confirmLetterBtn").onclick = draftConfirmation;
   /** 兩封信寄出去是同一件事：同一份勾選、同一支端點，只差 kind。 */
   function sendLetter(kind) {
     const isThanks = kind === "thanks";
@@ -2996,9 +3230,10 @@
 
   // ── 研究室通告與回報（寫給中心自己的：AI 擬好、複製貼到 LINE 群組。以前還能寄 email，明確指示拿掉了）──
   const draftInternal = (kind) => busy($(`${kind}Btn`), async () => {
-    await flushSave(); // 剛勾的「這場是座談」要先存到，擬出來才是座談的寫法
-    const id = $("visitSelect").value;
-    if (!id) return flash("請先選一場參訪", "err");
+    // 剛勾的「這場是座談」要先存到，擬出來才是座談的寫法（needVisit 先把還在等的改動存出去）；
+    // 還沒存成一場就說缺哪一格，填好了接著擬
+    const id = await needVisit(() => draftInternal(kind));
+    if (!id) return;
     const r = await runJob("/api/letter", { visit_id: id, kind }, noteInto(`${kind}Info`), "AI 擬稿中……大約一分鐘。");
     if (!r) return;
     $(`${kind}Body`).value = r.draft.body;

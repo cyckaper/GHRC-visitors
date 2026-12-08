@@ -178,7 +178,7 @@ export async function extractVisit(emailText: string, today: string, attachments
 
 const BackgroundSchema = z.object({
   org_profile: z.string(),
-  people: z.array(z.object({ name: z.string(), note: z.string() })),
+  people: z.array(z.object({ name: z.string(), note: z.string(), profile_url: z.string() })),
   purposes: z.array(z.string()),
   rooms: z.array(z.object({ room: z.enum(ROOMS), why: z.string() })),
   prepare: z.array(z.string()),
@@ -191,12 +191,16 @@ const RESEARCH_SYSTEM = `你在替臺大綠色健康研究中心（GHRC）的主
 
 只查公開的專業資訊：單位的性質與業務、來賓的職稱與所屬、研究或政策領域、近期公開的計畫、報導或活動。
 不要查私人生活，不要臆測沒有根據的事。查不到就說查不到——寧可少寫，不要編。
-每一項寫下來的事實都要能對應到你讀過的來源網址；推論要標明是推論。`;
+每一項寫下來的事實都要能對應到你讀過的來源網址；推論要標明是推論。
+
+歡迎海報上會放**主賓**（名單上標「主賓」的人）的照片：主賓在**所屬單位官方網站**上有本人的介紹頁（學校的教師頁、研究中心的成員頁、機關或公司的主管介紹頁）的話，把那一頁的網址記下來，寫明是誰的。
+要確定是**同一個人、同一個單位**（同名同姓的人很多，職稱與單位對得上才算）；不確定就不要記。
+不要用社群網站（Facebook、LinkedIn、Instagram、X）、新聞、論文資料庫、Google 學術、ResearchGate 的頁面；不要找學生或未成年人的照片。`;
 
 const BACKGROUND_SYSTEM = `把訪前功課整理成主辦端看得懂的一頁研判（繁體中文）。
 
 - org_profile：這是什麼樣的單位、為什麼會來（2–4 句）。查到的事實與推論要分清楚，推論寫「推測」。
-- people：名單上被點名的人，一人一句他的位置與關注（查不到就寫「查不到公開資料」）。
+- people：名單上被點名的人，一人一句他的位置與關注（查不到就寫「查不到公開資料」）。profile_url：筆記裡記下的、他在**所屬單位官方網站**上的本人介紹頁網址（確定是同一個人才填）；沒有就空字串，不要自己猜一個網址。
 - purposes：**可能的參訪目的**，最可能的放最前面，每項一句話，並帶上依據（「信裡寫…」「單位近期在推…」）。
 - rooms：五間研究室裡他們可能最想看的（room 只能是 301–305），why 一句話說為什麼。
 - prepare：主辦端可以先準備或當天可以談的點，具體、可執行。
@@ -244,13 +248,14 @@ export async function researchVisitor(visit: Visit): Promise<VisitBackground> {
     `日期：${visit.date || "未定"}　時間：${visit.start_time || "未定"}–${visit.end_time || "未定"}（共 ${visit.duration_minutes || 0} 分鐘）　人數：${visit.headcount || 0}`,
     `來訪目的（來信寫的）：${visit.purpose || "（未填）"}`,
     `興趣關鍵字：${(visit.interests || []).join("、") || "（無）"}`,
-    `名單：${(visit.guests || []).map((g) => [g.name, g.title, g.affiliation].filter(Boolean).join("／")).join("；") || "（無）"}`,
+    // 主賓標出來：海報上放主賓的照片，查的時候要記下主賓的官方個人頁
+    `名單：${(visit.guests || []).map((g) => [g.name, g.title, g.affiliation].filter(Boolean).join("／") + (g.role === "lead" ? "（主賓）" : "")).join("；") || "（無）"}`,
     // 特殊狀況（主辦端寫的：併團、對方的要求、要特別禮遇的貴賓）——研判時一併考慮
     ...(String(visit.special_notes || "").trim() ? [`主辦端說明（特殊狀況）：${String(visit.special_notes).trim().replace(/\n+/g, "；")}`] : []),
   ].join("\n");
   if (isMock()) return mockBackground(visit);
   const { notes, searched } = await researchNotes(
-    `這一場參訪的已知資料：\n\n${facts}\n\n請查這個單位與名單上的人的公開專業資料，然後寫下你查到什麼、判斷他們可能想看什麼，並列出你讀過的網址。`,
+    `這一場參訪的已知資料：\n\n${facts}\n\n請查這個單位與名單上的人的公開專業資料，然後寫下你查到什麼、判斷他們可能想看什麼，並列出你讀過的網址。主賓在所屬單位官方網站上的本人介紹頁，另外記下網址（海報要用他的照片）。`,
   );
   const background = await structured<z.infer<typeof BackgroundSchema>>(
     BackgroundSchema,
@@ -265,7 +270,8 @@ function mockBackground(visit: Visit): VisitBackground {
   const org = orgLabel(visit.org) || "（單位）";
   return {
     org_profile: `（AI_MOCK）${org} 是來信裡的來訪單位，這裡是研判用的範例資料。`,
-    people: (visit.guests || []).slice(0, 3).map((g) => ({ name: g.name, note: `（AI_MOCK）${g.title || "職稱未知"}` })),
+    // 主賓的官方個人頁：測試用的假網站（netlify/lib/guestphotos.mts fetchPublic 讀 test/fixtures/web/，不連網路）
+    people: (visit.guests || []).slice(0, 3).map((g) => ({ name: g.name, note: `（AI_MOCK）${g.title || "職稱未知"}`, profile_url: g.role === "lead" ? "https://fixture.invalid/profile.html" : "" })),
     purposes: [`（AI_MOCK）了解中心的量測與驗證方法`, `（AI_MOCK）評估後續合作或委託研究的可能`],
     rooms: [
       { room: "301", why: "（AI_MOCK）想看實際怎麼量" },

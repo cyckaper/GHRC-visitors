@@ -2437,3 +2437,108 @@ test("總體介紹改在 301：還沒開始、還寫著舊預設 302 的那幾�
   assert.equal((await get(future.visit_id)).itinerary[0].location, "302", "只做一次");
   for (const id of [fresh.body.visit.visit_id, future.visit_id, past.visit_id]) await api(`/api/visits?id=${id}`, { method: "DELETE", headers: admin });
 });
+
+test("海報用的主賓照片：查背景時順便到官網個人頁找（不公開），按「用這張」才上海報；上傳、貼網址、拿掉；一般存檔洗不掉；內部網址不連；換照片要重印", async () => {
+  // 明確要求（2026-12-08）：「收集分析參訪者的背景的時候要同時抓取他們的照片放到海報中去製作」
+  const put = (body) => api("/api/visits", { method: "POST", headers: admin, body: JSON.stringify(body) });
+  const photo = (body) => api("/api/guest-photos", { method: "POST", headers: admin, body: JSON.stringify(body) });
+  const guests = [{ name: "Ayoung (Cindy) Lee", title: "Research Professor", role: "lead" }, { name: "Chia-Ching Wu", title: "Lecturer", role: "member" }];
+  const v = (await put({ org: { name: "Photo Test University" }, date: "2099-04-01", code: "photo-test", language: "ko", guests })).body.visit;
+
+  // AI_MOCK 的研判把主賓的個人頁指到假網站（test/fixtures/web/profile.html）：標誌、圖示、橫幅不要，直的兩張留下
+  const r = await runJob("research", { visit_id: v.visit_id });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const found = r.body.photos;
+  assert.equal(found.length, 1, "只找海報上印的主賓，隨行的人不找");
+  assert.equal(found[0].name, "Ayoung (Cindy) Lee");
+  assert.equal(found[0].page, "https://fixture.invalid/profile.html");
+  assert.deepEqual(found[0].candidates.map((c) => c.src), ["https://fixture.invalid/portrait.jpg", "https://fixture.invalid/portrait-2.jpg"], "logo、icon、橫的校園照都不算");
+  assert.deepEqual([found[0].candidates[0].w, found[0].candidates[0].h], [360, 480]);
+  const key = found[0].candidates[0].key;
+  assert.match(key, new RegExp(`^guestphotos/${v.visit_id}/found-[0-9a-f]{12}\\.jpg$`));
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(key)}`)).status, 401, "候選照片不公開");
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(key)}`, { headers: admin })).status, 200);
+  assert.equal((await api(`/api/research?id=${v.visit_id}`, { headers: admin })).body.background.photos[0].candidates.length, 2, "存過檔的寫回那一場");
+
+  // 選：要登入、要是名單上的人、要是這一場查到的
+  assert.equal((await api("/api/guest-photos", { method: "POST", body: JSON.stringify({ visit_id: v.visit_id, name: "Ayoung Lee", key }) })).status, 401);
+  assert.equal((await photo({ visit_id: v.visit_id, name: "Somebody Else", key })).status, 400, "名單上沒有這個人");
+  assert.equal((await photo({ visit_id: v.visit_id, name: "Ayoung Lee", key: "guestphotos/2026-01-01-other/found-aaaaaaaaaaaa.jpg" })).status, 400, "別場的照片不收");
+  const chose = await photo({ visit_id: v.visit_id, name: "Ayoung Lee", key });
+  assert.equal(chose.status, 200, JSON.stringify(chose.body));
+  assert.deepEqual(chose.body.guest_photos.map((p) => [p.name, p.key, p.by, p.w, p.h, p.page]), [["Ayoung (Cindy) Lee", key, "found", 360, 480, "https://fixture.invalid/profile.html"]], "記名單上的寫法；名字少寫英文名也對得到");
+
+  // 一般存檔（後台手上那一份沒有 guest_photos）洗不掉
+  const saved = await put({ ...v, purpose: "改一個字", guest_photos: [] });
+  assert.equal(saved.body.visit.guest_photos.length, 1, "只有 /api/guest-photos 在寫");
+
+  // 印了有照片的海報 → 換一張就說要重印
+  const printed = await put({ visit_id: v.visit_id, action: "poster", programme: false, qr: false, photos: true });
+  assert.equal(printed.body.visit.poster.photos, true);
+  assert.deepEqual(printed.body.stale, []);
+
+  // 上傳（後台先縮好、轉好 JPEG）：換掉剛才那一張，那一張是官網找到的候選，檔案留著
+  const fd = new FormData();
+  fd.append("visit_id", v.visit_id);
+  fd.append("name", "Ayoung (Cindy) Lee");
+  fd.append("file", new Blob([await readFile("test/fixtures/web/portrait-2.jpg")], { type: "image/jpeg" }), "from-her.jpg");
+  const up = await api("/api/guest-photos", { method: "POST", headers: { authorization: "Bearer test-token" }, body: fd });
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  const upKey = up.body.guest_photos[0].key;
+  assert.deepEqual([up.body.guest_photos.length, up.body.guest_photos[0].by, up.body.guest_photos[0].w, up.body.guest_photos[0].h], [1, "upload", 300, 400], "一個人只有一張");
+  assert.ok(up.body.stale.some((s) => s.key === "poster" && /照片/.test(s.why)), "印過有照片的海報：換照片要重印");
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(key)}`, { headers: admin })).status, 200, "官網的候選還在（第 3 步那一排還列著）");
+  const heic = new FormData();
+  heic.append("visit_id", v.visit_id);
+  heic.append("name", "Ayoung Lee");
+  heic.append("file", new Blob([await readFile("test/fixtures/card.heic")], { type: "image/jpeg" }), "x.jpg");
+  assert.equal((await api("/api/guest-photos", { method: "POST", headers: { authorization: "Bearer test-token" }, body: heic })).status, 415, "HEIC（就算說自己是 JPEG）不收");
+
+  // 貼網址：伺服器下載存一份；不是人像的、內部網路的不收
+  const link = await photo({ visit_id: v.visit_id, name: "Ayoung Lee", url: "https://fixture.invalid/portrait.jpg" });
+  assert.equal(link.status, 200, JSON.stringify(link.body));
+  assert.deepEqual([link.body.guest_photos[0].by, link.body.guest_photos[0].src], ["link", "https://fixture.invalid/portrait.jpg"]);
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(upKey)}`, { headers: admin })).status, 404, "換掉的那一張是上傳的：刪掉");
+  assert.match((await photo({ visit_id: v.visit_id, name: "Ayoung Lee", url: "https://fixture.invalid/campus.jpg" })).body.error, /不是人像/);
+  assert.match((await photo({ visit_id: v.visit_id, name: "Ayoung Lee", url: "http://127.0.0.1:1/x.jpg" })).body.error, /讀不到/, "本機、內部網路的網址不連");
+  assert.match((await photo({ visit_id: v.visit_id, name: "Ayoung Lee", url: "http://169.254.169.254/latest/meta-data" })).body.error, /讀不到/);
+
+  // 拿掉
+  const cleared = await photo({ visit_id: v.visit_id, name: "Ayoung Lee", key: "" });
+  assert.deepEqual(cleared.body.guest_photos, []);
+
+  // 還沒存成一場就查的：候選放在暫存資料夾，選了才複製到那一場底下
+  const early = await runJob("research", { visit: { org: { name: "Photo Test University" }, guests } });
+  const tmpKey = early.body.photos[0].candidates[0].key;
+  assert.match(tmpKey, /^guestphotos\/tmp-[0-9a-z]+-[0-9a-z]+\/found-/);
+  await seed(v.visit_id, (x) => { x.background = early.body; });
+  const copied = await photo({ visit_id: v.visit_id, name: "Ayoung Lee", key: tmpKey });
+  assert.equal(copied.status, 200, JSON.stringify(copied.body));
+  assert.equal(copied.body.guest_photos[0].key, `guestphotos/${v.visit_id}/${tmpKey.split("/").pop()}`);
+
+  // 暫存的候選：三天沒有任何一場用著就清（extract-sweep-cron）
+  const { sweepTmpGuestPhotos } = await import("../netlify/lib/guestphotos.mts");
+  const orphan = await runJob("research", { visit: { org: { name: "Nobody Saves This" }, guests } });
+  const orphanKey = orphan.body.photos[0].candidates[0].key;
+  assert.deepEqual(await sweepTmpGuestPhotos(), [], "剛查的不清");
+  const gone = await sweepTmpGuestPhotos(Date.now() + 4 * 86400e3);
+  assert.ok(gone.includes(orphanKey), "沒人用的清掉");
+  assert.ok(!gone.includes(tmpKey), "還列在某一場的訪前功課裡的留著");
+
+  // 查完之後才改網址代碼：候選還在舊網址的資料夾底下，照樣選得到（複製到新網址底下）；刪掉時兩邊都清
+  const b = (await put({ org: { name: "Renamed Photo University" }, date: "2099-04-02", code: "photo-old", guests })).body.visit;
+  const bKey = (await runJob("research", { visit_id: b.visit_id })).body.photos[0].candidates[0].key;
+  const renamed = (await put({ ...(await api(`/api/visits?id=${b.visit_id}`, { headers: admin })).body.visit, code: "photo-new" })).body;
+  assert.equal(renamed.renamed_from, b.visit_id);
+  const bPick = await photo({ visit_id: renamed.visit.visit_id, name: "Ayoung Lee", key: bKey });
+  assert.equal(bPick.status, 200, JSON.stringify(bPick.body));
+  assert.equal(bPick.body.guest_photos[0].key, `guestphotos/${renamed.visit.visit_id}/${bKey.split("/").pop()}`);
+  assert.equal((await api(`/api/visits?id=${renamed.visit.visit_id}`, { method: "DELETE", headers: admin })).status, 200);
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(bKey)}`, { headers: admin })).status, 404, "改網址之前的候選也清掉");
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(bPick.body.guest_photos[0].key)}`, { headers: admin })).status, 404);
+
+  // 整場刪掉：這一場的照片一起清
+  assert.equal((await api(`/api/visits?id=${v.visit_id}`, { method: "DELETE", headers: admin })).status, 200);
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(key)}`, { headers: admin })).status, 404);
+  assert.equal((await api(`/api/media?key=${encodeURIComponent(copied.body.guest_photos[0].key)}`, { headers: admin })).status, 404);
+});

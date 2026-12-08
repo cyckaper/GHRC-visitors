@@ -108,6 +108,22 @@ body { background: #DCE3DE; font-family: var(--ui); color: #1c1917; }
 .people b { color: var(--field-fg); font-weight: 700; }
 .people [lang^="zh"], .people [lang="ko"], .people [lang="ja"] { font-family: var(--l2); } /* 只看自己標了語言的：頁面本身是 zh-Hant，用 :lang() 會整行都換成黑體 */
 .people .pl2 { font-family: var(--l2); font-size: 8mm; margin-left: 3mm; }
+/* 主賓照片（第 3 步確認過的那幾張）：照原本的比例、不裁切，一排排開，名字與職稱寫在照片底下（只有一位就寫在旁邊）。
+   每一張的寬高由 fitPhotos 照伺服器記的像素直接設好，版面不必等照片載完才排得出來 */
+.portraits { list-style: none; display: flex; flex-wrap: nowrap; gap: 12mm; margin-top: 11mm; align-items: flex-start; }
+.portrait { display: flex; flex-direction: column; gap: 4.5mm; flex: 0 1 auto; min-width: min(68mm, 100%); max-width: calc((100% - (var(--n, 1) - 1) * 12mm) / var(--n, 1)); }
+/* 寬與高由 fitPhotos 照照片自己的比例一起設：不能再讓 max-width 之類的把寬縮掉（照片會被壓扁） */
+.portrait img { display: block; flex: none; height: 74mm; width: auto; border: 1.2mm solid var(--field-fg); border-radius: 2.6mm; background: var(--field-fg); box-sizing: content-box; }
+.portrait .who { font-family: var(--serif); color: var(--field-fg-2); font-size: 6.6mm; line-height: 1.3; text-wrap: balance; min-width: 0; }
+.portrait .who b { display: block; color: var(--field-fg); font-weight: 700; font-size: 9.6mm; line-height: 1.15; margin-bottom: 1.6mm; }
+.portrait .who [lang^="zh"], .portrait .who [lang="ko"], .portrait .who [lang="ja"] { font-family: var(--l2); }
+/* 幾位並排：名字與職稱照照片的寬換行（像名牌），一排的間距才一樣 */
+.portraits:not(.solo) .who { width: 0; min-width: 100%; }
+.portraits.solo .portrait { flex-direction: row; align-items: flex-end; gap: 9mm; }
+.portraits.solo .who { padding-bottom: 2mm; font-size: 7.6mm; }
+.portraits.solo .who b { font-size: 12.5mm; }
+.portraits-more { margin-top: 6mm; font-family: var(--serif); font-size: 8mm; color: var(--field-fg-2); }
+.portraits-more .pl2 { font-family: var(--l2); font-size: 7mm; margin-left: 3mm; }
 
 .body { flex: none; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; column-gap: 20mm; padding: 24mm calc(var(--bleed) + var(--side)) calc(var(--bleed) + 30mm); }
 .occasion { grid-column: 1; grid-row: 1; }
@@ -147,6 +163,7 @@ body { background: #DCE3DE; font-family: var(--ui); color: #1c1917; }
   <h1>歡迎海報（A1）</h1>
   <label><input type="checkbox" id="opt-programme"> <span>議程</span></label>
   <label><input type="checkbox" id="opt-people"> <span>主賓</span></label>
+  <label><input type="checkbox" id="opt-photos"> <span>主賓照片</span></label>
   <label><input type="checkbox" id="opt-qr"> <span>QR Code</span></label>
   <label><input type="checkbox" id="opt-bleed"> <span>3 mm 出血</span></label>
   <label><span>色調</span> <select id="opt-theme"><option value="tea">暖綠</option><option value="sand">米色</option><option value="forest">深綠</option></select></label>
@@ -176,6 +193,8 @@ body { background: #DCE3DE; font-family: var(--ui); color: #1c1917; }
       <p class="name-en" lang="en" id="name-en"></p>
       <p class="name-l2" id="name-l2"></p>
       <ul class="people" id="people"></ul>
+      <ul class="portraits" id="portraits" hidden></ul>
+      <p class="portraits-more" id="portraits-more" hidden></p>
     </div>
   </section>
 
@@ -215,7 +234,7 @@ const EN_UI = (() => { try { return localStorage.getItem("ghrc-admin-lang") === 
 const L = (zh, en) => (EN_UI ? en : zh);
 if (EN_UI) {
   document.documentElement.lang = "en";
-  const words = { "歡迎海報（A1）": "Welcome poster (A1)", "議程": "Programme", "主賓": "Principal guests", "QR Code": "QR code", "3 mm 出血": "3 mm bleed", "色調": "Colour", "暖綠": "Warm green", "米色": "Sand", "深綠": "Forest green", "列印／存成 PDF": "Print / save as PDF" };
+  const words = { "歡迎海報（A1）": "Welcome poster (A1)", "議程": "Programme", "主賓": "Principal guests", "主賓照片": "Guest photos", "QR Code": "QR code", "3 mm 出血": "3 mm bleed", "色調": "Colour", "暖綠": "Warm green", "米色": "Sand", "深綠": "Forest green", "列印／存成 PDF": "Print / save as PDF" };
   for (const el of document.querySelectorAll(".toolbar h1, .toolbar label span, .toolbar option, #print")) if (words[el.textContent.trim()]) el.textContent = words[el.textContent.trim()];
   $("hint").textContent = "Use Chrome: choose “Save as PDF” and margins “None” to get a 594 × 841 mm vector PDF. Tick “3 mm bleed” only if the print shop asks for it. If the programme may still change, print the version without it first.";
   $("status").textContent = "Loading this visit…";
@@ -258,6 +277,33 @@ function fitLines(el, steps, lineHeight, maxLines, what) {
   }
   note(`${what[0]}超過 ${maxLines} 行，已用到最小字級；請在第 2 步改成較短的寫法。`, `${what[1]} runs past ${maxLines} lines at the smallest size; please shorten it in step 2.`);
 }
+
+/**
+ * 照片多高：由大到小試，放得下（主視覺不溢出、一排不超出寬度）就停。照片的寬照它自己的比例算（不裁切、不變形），
+ * 所以版面不必等照片載完。**不放大到糊掉**：最小的那一張換算不到每英吋 72 像素的尺寸就不試（海報在一兩公尺外看，72 還可以）；
+ * 連最小的框都不到 72 的（照片本身太小）說一聲。
+ */
+const MIN_DPI = 72;
+function fitPhotos(solo) {
+  const field = $("field"), pics = $("portraits");
+  const imgs = [...pics.querySelectorAll("img")];
+  const all = solo ? [150, 140, 130, 120, 110, 100, 90, 80, 70] : [124, 116, 108, 100, 92, 84, 76, 68, 60, 54];
+  const cap = Math.min(...imgs.map((img) => (Number(img.dataset.px) || Infinity) / MIN_DPI * 25.4));
+  const sizes = all.filter((mm) => mm <= cap);
+  if (!sizes.length) sizes.push(all[all.length - 1]);
+  let used = sizes[sizes.length - 1];
+  for (const mm of sizes) {
+    for (const img of imgs) { img.style.height = mm + "mm"; img.style.width = mm * Number(img.dataset.ratio || 0.8) + "mm"; }
+    used = mm;
+    if (field.scrollHeight <= field.clientHeight + 1 && pics.scrollWidth <= pics.clientWidth + 1) break;
+  }
+  for (const img of imgs) {
+    const dpi = Number(img.dataset.px) / (used / 25.4);
+    if (dpi && dpi < MIN_DPI) note(`${img.alt} 的照片只有 ${img.dataset.px} 像素高，印出來（${used} 公釐高）會有點糊；請對方提供大一點的照片。`, `${img.alt}’s photo is only ${img.dataset.px} pixels tall and will look soft printed ${used} mm high; ask for a larger one.`);
+  }
+}
+/** 照片都載好了（列印之前等它：還沒載完就印，那一格會是空的）。 */
+const photosReady = () => Promise.all([...document.querySelectorAll("#portraits img")].map((img) => img.decode().catch(() => {})));
 
 function formatDate(iso, lang) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
@@ -309,9 +355,48 @@ function render(c, opts) {
   $("name-en").classList.toggle("local", !!c.org.lang && c.org.lang !== "en");
   setText($("name-l2"), c.org.l2, attr);
 
+  // 主賓照片（後台第 3 步確認過的那幾張）：海報上的主賓**都有**照片才放——一排裡有人有照片、有人沒有，看起來像漏了誰
+  const withPhotos = opts.people && opts.photos && c.people.length > 0 && c.people.every((p) => p.photo);
+  if (opts.people && opts.photos && c.people.length && !withPhotos) {
+    const missing = c.people.filter((p) => !p.photo).map((p) => p.name);
+    note(`還沒有 ${missing.join("、")} 的照片（到後台「訪前」第 3 步挑一張或上傳），海報上的主賓都有照片才會放照片。`, `No photo yet for ${missing.join(", ")} (pick or upload one in step 3 of the organiser page); photos go on the poster only when every principal guest has one.`);
+  }
+  const pics = $("portraits");
+  pics.innerHTML = "";
+  pics.hidden = !withPhotos;
+  pics.classList.toggle("solo", c.people.length === 1);
+  pics.style.setProperty("--n", String(c.people.length || 1));
+  const morePhotos = $("portraits-more");
+  morePhotos.innerHTML = "";
+  morePhotos.hidden = !(withPhotos && c.more.count);
+  if (withPhotos) {
+    for (const p of c.people) {
+      const li = document.createElement("li");
+      li.className = "portrait";
+      const img = document.createElement("img");
+      img.alt = p.name;
+      img.src = `/api/media?key=${encodeURIComponent(p.photo.key)}`;
+      img.dataset.ratio = String(p.photo.w && p.photo.h ? p.photo.w / p.photo.h : 0.8);
+      img.dataset.px = String(p.photo.h || 0);
+      const who = document.createElement("div");
+      who.className = "who";
+      const b = document.createElement("b");
+      b.textContent = p.lang === "en" ? bindName(p.name) : p.name;
+      b.lang = p.lang;
+      who.append(b);
+      if (p.title) { const t = document.createElement("span"); t.lang = p.lang; t.textContent = p.title; who.append(t); }
+      li.append(img, who);
+      pics.append(li);
+    }
+    if (c.more.count) {
+      morePhotos.lang = "en";
+      morePhotos.textContent = c.more.en;
+      if (c.more.l2) { const s = document.createElement("span"); s.className = "pl2"; s.lang = attr; s.textContent = c.more.l2; morePhotos.append(s); }
+    }
+  }
   const ul = $("people");
   ul.innerHTML = "";
-  if (opts.people) {
+  if (opts.people && !withPhotos) {
     for (const p of c.people) {
       const li = document.createElement("li");
       li.lang = p.lang;
@@ -381,14 +466,18 @@ function render(c, opts) {
   if (l2.offsetWidth > l2.closest(".greeting").clientWidth) fitOneLine(l2, wSize * 0.4, 24, ["第二語言的歡迎詞", "The second-language welcome"]);
   fitLines($("name-en"), prog.hidden ? [48, 44, 40, 35, 31, 27, 24] : [40, 35, 31, 27, 24], 1.06, 2, ["單位名稱（英文）", "The organisation name"]);
   fitLines($("name-l2"), [20, 18, 16, 14], 1.28, 2, ["單位名稱（當地語）", "The local organisation name"]);
+  if (withPhotos) fitPhotos(c.people.length === 1);
   const field = $("field");
-  if (field.scrollHeight > field.clientHeight + 1) note("版面太滿：請關掉「主賓」或「議程」，或精簡流程。", "Too much on the poster: turn off the principal guests or the programme, or shorten the programme.");
+  if (field.scrollHeight > field.clientHeight + 1) note(withPhotos ? "版面太滿：請關掉「主賓照片」或「議程」，或精簡流程。" : "版面太滿：請關掉「主賓」或「議程」，或精簡流程。", withPhotos ? "Too much on the poster: turn off the guest photos or the programme, or shorten the programme." : "Too much on the poster: turn off the principal guests or the programme, or shorten the programme.");
 
   const list = $("warnings");
   list.innerHTML = "";
   for (const w of [...c.warnings.map((x) => L(x.zh, x.en)), ...notes]) { const li = document.createElement("li"); li.textContent = w; list.append(li); }
   layoutPreview();
-  document.body.dataset.ready = "1";
+  // 照片要載完才算畫好（測試、列印都看這一格）
+  document.body.dataset.ready = "0";
+  const round = (render.round = (render.round || 0) + 1);
+  photosReady().then(() => { if (round === render.round) document.body.dataset.ready = "1"; });
 }
 
 async function main() {
@@ -404,22 +493,22 @@ async function main() {
   const flag = (k, dflt) => (q.has(k) ? q.get(k) !== "0" : dflt);
   const storedTheme = (() => { try { return localStorage.getItem("ghrc-poster-theme"); } catch (e) { return null; } })();
   const theme = ["tea", "sand", "forest"].find((t) => t === (q.get("theme") || storedTheme)) || "tea";
-  const opts = { programme: flag("programme", true), people: flag("people", true), qr: flag("qr", true), bleed: flag("bleed", false), theme };
+  const opts = { programme: flag("programme", true), people: flag("people", true), photos: flag("photos", true), qr: flag("qr", true), bleed: flag("bleed", false), theme };
   await document.fonts.load("400 40px Caladea").catch(() => {});
   await document.fonts.load("700 40px Caladea").catch(() => {});
   await document.fonts.ready;
   status(printedNote(r.visit.poster, r.stale));
-  for (const k of ["programme", "people", "qr", "bleed"]) {
+  for (const k of ["programme", "people", "photos", "qr", "bleed"]) {
     $(`opt-${k}`).checked = opts[k];
     $(`opt-${k}`).addEventListener("change", (e) => { opts[k] = e.target.checked; render(content, opts); });
   }
   $("opt-theme").value = opts.theme;
   $("opt-theme").addEventListener("change", (e) => { opts.theme = e.target.value; try { localStorage.setItem("ghrc-poster-theme", opts.theme); } catch (er) {} render(content, opts); });
   $("print").disabled = false;
-  $("print").addEventListener("click", () => window.print());
+  $("print").addEventListener("click", async () => { await photosReady(); window.print(); }); // 照片還沒載完就印，那一格會是空的
   // 不管是按這一顆還是 ⌘P：輸出一次就記一筆（之後名稱、日期或印上去的流程改了，後台會說「需要重印」）
   window.addEventListener("beforeprint", async () => {
-    const saved = await api("/api/visits", { visit_id: id, action: "poster", programme: !$("programme").hidden, qr: !$("qr").hidden });
+    const saved = await api("/api/visits", { visit_id: id, action: "poster", programme: !$("programme").hidden, qr: !$("qr").hidden, photos: !$("portraits").hidden });
     if (saved.ok) status(printedNote(saved.visit.poster, saved.stale));
     else status(L(`輸出的紀錄沒存起來（${esc(saved.error || saved.status)}）；海報照樣可以印。`, `The export was not recorded (${esc(saved.error || saved.status)}); the poster still prints.`), true);
   });

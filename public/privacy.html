@@ -63,7 +63,7 @@
     <header class="hero">
       <p class="eyebrow">GHRC Visit System · Green Health Research Center, National Taiwan University</p>
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: 2 November 2026</p>
+      <p class="updated">Last updated: 8 December 2026</p>
       <p class="lead">This website, <b>visit.healsdesign.org</b>, is run by the Green Health Research Center (GHRC), College of Bioresources and Agriculture, National Taiwan University. Besides the public pages about the center and its five laboratories, it hosts the center’s visit system, <b>GHRC Visit System</b> (GHRC 參訪系統): the tools the center’s staff use to prepare for a visit, the page each visiting group receives, and the center’s records of past visits. This page explains what personal information the system handles, why, and who can see it.</p>
     </header>
 
@@ -72,6 +72,7 @@
       <ul>
         <li><b>From the correspondence that arranges a visit:</b> the visiting institution, the names, positions, email addresses and phone numbers of the people coming, the date and purpose of the visit, and the arrangements it asks for (for example a presentation by your group, or help getting around the building — we note only what to arrange, not why). Staff may add a few lines of their own about the arrangements (for example, that two groups are hosted together); these notes guide the letters and notices the system drafts and are seen only by the center’s staff, never on your visit’s page. Staff paste the email, add screenshots of text messages or chat apps such as LINE (these show the conversation and the sender’s phone number), or upload attachments. What the system reads out goes into a form that staff check and correct; the screenshots themselves are deleted as soon as they have been read, and any that were never read (for example, the page was closed halfway through) are deleted within two hours.</li>
         <li><b>Public professional information:</b> before a visit, the system may look up publicly available professional information about the visiting institution and the listed guests (for example their positions, fields and published projects) so that the center can prepare. It does not look into anyone’s private life. The result is seen only by the center’s staff and its five laboratories.</li>
+        <li><b>Photos for the welcome poster:</b> the center prints a welcome poster for each visit, which may show the principal guests named on it. While looking up the public professional information above, the system looks for each principal guest’s official photo on their own institution’s official website (for example a university’s staff profile page); it does not use social media. A photo goes on the poster only after the center’s staff confirm it shows the right person; staff may instead use a photo you send us. The photos are kept in the center’s system, seen only by its staff, and printed on the poster displayed at the center during your visit. We do not look for photos of anyone else in your group.</li>
         <li><b>On the day:</b> business cards you give us (photographed so that your name, position, institution, email address and phone number can be added to the visit’s list), the visitors’ book (photographed), and photos taken during the visit, including those our laboratory staff take in each laboratory. The photos go into the center’s own photo archive, which only center staff can see (staff may also post them in the center’s internal LINE group); the center may choose some of them for your visit’s page and attach them to the thank-you letter we send to your group. After the visit, the host records a short spoken note about it, which the system turns into text. We do not record our visitors.</li>
         <li><b>On your visit’s page:</b> the replies you send after the visit. If we already have the email address of everyone on your delegation list, the reply form does not ask for it, and a reply you put your name to is kept with the email address we already have for that name; otherwise you may add your email address to your reply. Your name is optional; a reply is kept with the date and time it was sent. The system does not record your IP address or browser with a reply.</li>
         <li><b>The center’s own staff:</b> the names of the people who host each visit or upload photos, and a sign-in cookie that keeps staff signed in to the system’s admin pages.</li>
@@ -95,7 +96,7 @@
       <ul>
         <li><b>Netlify</b>: hosts the website and stores the system’s records.</li>
         <li><b>Google</b>: the center’s own Google account is used to back up visit records to the center’s Google Drive, to keep the visit list as a Google Sheet, and to send letters from the center’s Gmail (see section 4).</li>
-        <li><b>Anthropic (Claude)</b>: the AI the system uses to read correspondence (including screenshots of text messages and chats) and attachments, business cards, the visitors’ book, the host’s notes and lists of past visits, to look up public professional information, to suggest slides, and to draft letters, notices and visit summaries. It also translates slide text and finds where institutions are on the map.</li>
+        <li><b>Anthropic (Claude)</b>: the AI the system uses to read correspondence (including screenshots of text messages and chats) and attachments, business cards, the visitors’ book, the host’s notes and lists of past visits, to look up public professional information (including where a principal guest’s official profile page is, for the welcome poster), to suggest slides, and to draft letters, notices and visit summaries. It also translates slide text and finds where institutions are on the map.</li>
         <li><b>OpenAI (Whisper)</b>: turns the host’s spoken note into text.</li>
       </ul>
       <p>Each service receives only what it needs for that task. Some of our pages also load page styles and scripts from public content-delivery networks (cdn.tailwindcss.com and cdnjs.cloudflare.com); as with any website, those servers see your IP address when your browser fetches the files.</p>
@@ -140,7 +141,7 @@
     <header class="hero">
       <p class="eyebrow">GHRC 參訪系統 · 國立臺灣大學 綠色健康研究中心</p>
       <h1>隱私權政策</h1>
-      <p class="updated">最後更新：2026 年 11 月 2 日</p>
+      <p class="updated">最後更新：2026 年 12 月 8 日</p>
       <p class="lead">本網站 <b>visit.healsdesign.org</b> 由國立臺灣大學生物資源暨農學院綠色健康研究中心（GHRC）經營。除了介紹中心與五間研究室的公開頁面，這裡也是中心的參訪系統 <b>GHRC 參訪系統</b>（GHRC Visit System）：中心同仁準備參訪用的後台、每一個參訪團的專頁，以及歷次參訪的紀錄。這一頁說明系統會處理哪些個人資料、做什麼用、誰看得到。</p>
     </header>
 
@@ -149,6 +150,7 @@
       <ul>
         <li><b>安排參訪的往來信件與訊息：</b>來訪單位，來訪人員的姓名、職稱、email 與電話，參訪的日期與目的，以及信裡提到要安排的事（例如貴團要做報告、行動上需要協助——只記要安排什麼，不記原因）。中心同仁也可能另外寫幾行參訪的安排（例如兩團同一時段接待），用來讓系統草擬的信件與通告照著寫，只有中心同仁看得到，不會出現在您這一場的專頁上。由中心同仁貼上信件、加上簡訊或 LINE 等聊天畫面的手機截圖（截圖上看得到對話內容與傳訊者的電話），或上傳附件。系統讀出來的內容填進表單，由中心同仁核對、修改；截圖本身讀完就刪掉，沒讀成的（例如傳到一半就關掉網頁）兩小時內也會刪掉。</li>
         <li><b>公開的專業資訊：</b>參訪前，系統可能查詢來訪單位與名單上來賓公開的專業資料（例如職稱、專業領域、公開發表的計畫），讓中心做好準備。不查任何人的私人生活。結果只有中心同仁與五間研究室看得到。</li>
+        <li><b>歡迎海報用的照片：</b>中心每一場參訪會印一張歡迎海報，可能放上海報上寫出名字的主賓的照片。查上面那些公開的專業資訊時，系統會到每一位主賓所屬單位的官方網站（例如學校的教師介紹頁）找他本人的公開照片，不用社群網站上的照片；照片要經中心同仁確認是本人才會放上海報，同仁也可以改用您提供給我們的照片。這些照片存在中心的系統裡，只有中心同仁看得到，並印在參訪當天擺在中心的海報上。我們不找團裡其他人的照片。</li>
         <li><b>參訪當天：</b>您給我們的名片（拍照後把姓名、職稱、單位、email 與電話加進這一場的名單）、簽名簿（拍照），以及參訪中拍的照片，包括各研究室同仁在研究室裡拍的；照片存進中心自己的照片庫，只有中心同仁看得到（同仁也可能把照片貼到中心內部的 LINE 群組），中心可能挑幾張放在您這一場的專頁上，也附在寄給這一場來賓的感謝信裡。參訪結束後，主持人會口述一段簡短的紀錄，由系統轉成文字。我們不錄來賓的音。</li>
         <li><b>您這一場的專頁：</b>參訪後您送出的回覆。如果名單上每一位的 email 我們都已經有了，回覆時就不再問，具名的回覆會跟我們手上那個名字的 email 記在一起；不然您可以在回覆裡留下 email。名字可以不寫；回覆會連同送出的日期與時間一起記下。系統不隨回覆記錄 IP 位址或瀏覽器資訊。</li>
         <li><b>中心自己的同仁：</b>每一場接待人員與上傳照片的同仁的姓名，以及同仁登入系統後台時用來維持登入的 cookie。</li>
@@ -172,7 +174,7 @@
       <ul>
         <li><b>Netlify</b>：網站主機與系統的資料儲存。</li>
         <li><b>Google</b>：用中心自己的 Google 帳號，把參訪紀錄備份到中心的 Google 雲端硬碟、把參訪名單存成 Google 試算表、從中心的 Gmail 寄信（見第四點）。</li>
-        <li><b>Anthropic（Claude）</b>：系統用的 AI，讀往來信件（包括簡訊、聊天畫面的截圖）與附件、名片、簽名簿、主持人的口述紀錄與以前的參訪名單，查詢公開的專業資訊，建議簡報頁面，草擬信件、通告與參訪摘要；也翻譯簡報文字、在地圖上找出各單位的位置。</li>
+        <li><b>Anthropic（Claude）</b>：系統用的 AI，讀往來信件（包括簡訊、聊天畫面的截圖）與附件、名片、簽名簿、主持人的口述紀錄與以前的參訪名單，查詢公開的專業資訊（包括主賓在官方網站上的個人頁在哪裡，歡迎海報要用），建議簡報頁面，草擬信件、通告與參訪摘要；也翻譯簡報文字、在地圖上找出各單位的位置。</li>
         <li><b>OpenAI（Whisper）</b>：把主持人的口述轉成文字。</li>
       </ul>
       <p>每一個服務只拿到那一件工作需要的內容。部分頁面另外會從公開的內容傳遞網路（cdn.tailwindcss.com、cdnjs.cloudflare.com）載入版面與程式；和任何網站一樣，這些伺服器在您的瀏覽器下載檔案時會看到您的 IP 位址。</p>

@@ -326,6 +326,15 @@ Claude API 抽出：單位、單位類型、國家、人名職稱、**隨行名�
 > 程式再把空的日期補成當天（10/3），表單與網址都錯，真正的 10/5 埋在底下「候選日期」那一行。現在：提示詞說提議的日期就是 date
 > （還要確認的寫進 uncertainties）；`extract-background` 用 `lib/visit.mjs extractedDate()`——AI 沒給就用第一個候選，都沒有就留空。
 > 後台日期空著就**只暫存、不存成一場**（`scheduleSave`／`saveVisit`；visit_id 要日期），日期底下說「填上日期就會自己存」（`#dateMissing`）。
+>
+> **還沒存成一場時，不要只說「請先選一場參訪」**（2026-12-08 實際回報：「都已經在進行參訪的分析了，他怎麼還會要我選一場參訪」——
+> 那天早上讀了三次信、查了兩次背景，信裡沒寫哪一天，一場都沒建成；查背景本來就允許還沒存檔先查，看起來像已經在處理這一場）。
+> `admin.html unsavedGaps()` 算缺哪幾格（日期、單位名稱；貼了信還沒讀就是「先讀信」），表單是空的才回 null：
+> - 「這一場」那一行一直掛著「還沒存成一場：還缺參訪日期」（`renderUnsaved`，點一下 `jumpTo` 跳過去、紅框框幾秒）——日期底下那一行紅字，人到第 4 步就看不到了。
+> - 讀完信（`pollExtract`）、查完背景存不成一場，當場說缺哪一格（讀完信還會跳過去）。
+> - 要一場存好才做得了的事（擬通告、回報、確認信、海報、主賓照片）一律先叫 `needVisit(then)`：先把還在等的改動存出去（`flushSave`）；
+>   還沒存成一場就說缺哪一格、跳過去，**填好、自動存成一場之後接著做 `then`**（`state.afterSave`，十分鐘內有效、換一場作廢；
+>   海報不接著做——新分頁要在按下去的那一刻開，不然會被擋，所以說「存好了，再按一次」）。確認信的收件人那一格也不再叫人選一場。
 
 > **單位名稱：英文或當地語有一個就算，只有中文名稱的單位也是一場**（`lib/visit.mjs orgLabel`）。實際回報：「都已經 AI 提取了還沒建新案」——
 > 讀信讀出「高中教師參訪團」放在當地語那一格、英文空著（國內的高中、公所、參訪團常常沒有英文正式名稱，提示詞也叫 AI 不要自己翻一個），
@@ -420,6 +429,23 @@ Claude API 抽出：單位、單位類型、國家、人名職稱、**隨行名�
 > `letter` 的 `action:"recipients"` 與「沒設定 Gmail」也當場回，因為根本沒有等待可言。
 
 **訪前功課（`/api/research`）**：抽取之後再查一次**公開的專業資料**（單位的性質與業務、來賓的職稱與領域、近期公開計畫或報導），整理成一頁研判：單位側寫、名單上的人、**可能的參訪目的**（最可能的放前面，附依據）、可能最想看哪幾間（301–305）、可以先準備什麼、還要確認什麼、讀過的網址。用 Claude 的伺服器端網路搜尋工具；帳號沒開搜尋時退回「只讀來信」並在畫面上標明。只查公開的專業資訊，不查私人生活；查不到就說查不到，不編。結果只給主辦端看，不進來賓專頁、不進信件。
+
+> **查背景時順便找主賓的照片，給歡迎海報用**（2026-12-08 明確要求：「收集分析參訪者的背景的時候要同時抓取他們的照片放到海報中去製作」）。
+> - 研判的 `people[].profile_url`＝AI 查到的、那個人在**所屬單位官方網站**上的本人介紹頁（提示詞：確定是同一個人、同一個單位才記；不用社群網站、新聞、
+>   論文資料庫；不找學生或未成年人的照片；名單上主賓標「（主賓）」）。`research-background` 查完交給 `netlify/lib/guestphotos.mts findGuestPhotos`：
+>   **只找海報上印的那幾位主賓**（`public/lib/poster.mjs posterPeople`），讀那一頁、`findPortraits` 挑像大頭照的圖（alt、檔名有他的名字最重要，
+>   旁邊的字、class 像人像、分享圖加分；標誌、圖示、橫幅、社群按鈕、SVG、GIF 不要；class 寫著 header 的大頭照不誤擋——那種 class 很常見），
+>   下載前六張、留三張「看得出是一個人」的（JPEG／PNG／WebP、短邊至少 120 像素、高至少是寬的七成），存媒體庫 `guestphotos/<visit_id>/found-<hash>`，
+>   結果在 `background.photos`（一位主賓一筆：name、page、candidates）。找照片出錯不影響研判。
+> - **伺服器只連公開的網址**（`fetchPublic`：本機、內部網路、雲端主機的設定服務（169.254…）一律不連，轉址的每一站都查；8 秒、網頁 1.5 MB、照片 6 MB）。
+>   韓國、日本的學校網站常常不是 UTF-8：照 content-type 或 `<meta charset>` 解碼。很多學校的頁面是用程式畫出來的，讀不到照片就是沒有候選——上傳就好。
+> - 還沒存成一場就查的，候選放 `guestphotos/tmp-<時間>-<亂數>/`，選了才複製到那一場底下；三天沒有任何一場用著（訪前功課還列著、或選上海報）就由
+>   `extract-sweep-cron` 清掉（`sweepTmpGuestPhotos`）。
+> - **按了「用這張」才上海報**（`/api/guest-photos`；同名同姓認錯人的話，A1 印出去就收不回來——「抽取結果給人確認後才寫入」同一條）：
+>   第 3 步研判底下「海報用的主賓照片」一人一列——選好的那一張、官網的候選（「用這張」）、照片來源是哪一頁、「上傳照片」（`photos.mjs shrinkPhoto`：HEIC 轉 JPEG、
+>   長邊 2400）、貼官網上那張照片的網址（伺服器下載存一份，同一套檢查）。選好的存在 `visit.guest_photos`（`[{name, key, page, src, w, h, by, at}]`，
+>   **只有 `/api/guest-photos` 在寫**，列在 `KEPT`），照名字對人（`samePerson`：大小寫、標點、多寫的英文名、敬稱都不算；只寫姓的不算）。
+>   換掉的那一張是上傳或貼網址存的就刪，官網的候選留著。查完之後才改網址代碼的，訪前功課列著的候選照樣收（複製到新網址底下）；別場的不收。照片都**不公開**（`/api/media` 的 `guestphotos/` 要登入；海報頁本來就要登入）。
 
 > **查網路要一到三分鐘，一般函式只有 10 秒**（實際踩過：畫面回 504 Inactivity Timeout），所以走背景工作
 > （`research-background`，15 分鐘上限）。**還沒存檔也查得了**：要查的那一筆跟著工作走，結果從 `GET /api/research?job=` 拿；
@@ -718,28 +744,33 @@ Claude API 抽出：單位、單位類型、國家、人名職稱、**隨行名�
 看過範例之後：「用溫暖一點的顏色」——預設**暖綠**，另有米色、深綠（《GHRC 介紹簡報》原本的色票）。
 
 - **頁面**：`public/poster.html?visit=<visit_id>`（後台第 7 步「打開海報」開新分頁）。要登入（cookie）——海報上有來賓的名字，跟後台一樣不公開。
-  上面那一列只在螢幕上：議程／主賓／QR／3 mm 出血四個勾、色調三選一（記在這台裝置）、「列印／存成 PDF」。網址也收 `&programme=0`、`&theme=sand` 這種預設。
+  上面那一列只在螢幕上：議程／主賓／主賓照片／QR／3 mm 出血五個勾、色調三選一（記在這台裝置）、「列印／存成 PDF」。網址也收 `&programme=0`、`&photos=0`、`&theme=sand` 這種預設。
   **輸出**＝Chrome 列印、目的地「另存為 PDF」、邊界「無」→ 594 × 841 mm 的向量 PDF（勾出血就是 600 × 847 mm；Safari 對 `@page` 尺寸支援不完整）。
 - **內容**（`public/lib/poster.mjs posterContent`，測試在 `test/poster.test.mjs`）：英文為主、來訪者的語言為輔（英語、中文來賓都配中文）。
   - **名稱不翻譯、不音譯**：單位的當地語名稱（`org.name_local`）要是那個語言的字才印（韓國團要有韓文、日本團要有假名或漢字、中文要有漢字），
     不是就不印、上面那一列說一聲；人名照名單上的寫法印。A1 印出去就改不了，寧可少一行，也不要把對方的名字寫錯。
   - 主賓＝名單上標「主賓」的人；四位以上寫前兩位＋「and N colleagues」（跟簡報封面 `coverLines` 同一個寫法，寧可少寫也不縮字）。隨行的人不上海報。
+  - **主賓照片**（第 3 步確認過的，`visit.guest_photos`；`posterContent` 的 `people[].photo`）：海報上的主賓**都有**照片才放
+    （一排裡有人有、有人沒有，看起來像漏了誰；缺誰上面那一列說一聲），放的時候代替那一行人名：照片一排排開、名字與職稱寫在底下（只有一位就寫在旁邊）。
+    **照片照它自己的比例、不裁切不變形**（簡報照片的既有標準），寬高照伺服器記的像素先算好，版面不必等照片載完；高度由大到小試，主視覺放得下就停
+    （`fitPhotos`）；**不放大到糊掉**：最小的那一張換算不到每英吋 72 像素的尺寸不試（海報在一兩公尺外看），連最小的框都不到才說會糊。
+    照片載完才算畫好（`data-ready`），列印前也等它。
   - 流程的第二語言：主辦端寫的 `title_2nd` 是那個語言的字才用（預設那一欄是中文，韓國團不能印中文；日文只認有假名的——「綜合討論」不是日文）；
     不然固定的幾種區塊用 `i18n.json` 的 `kind_*`；主辦端自己加的區塊沒有那個語言的寫法就只印英文、提醒一聲。不由 AI 臨時翻譯。
     地點只寫確定的：研究室參訪寫走哪幾間（「Rooms 301–304」「301–304호」，不去的那一間不寫），總體介紹寫在哪一間（預設 301）；其他不猜。
   - 固定的字（Welcome、流程標題、QR 說明）在 `public/data/i18n.json` 的 `poster_*`：跟來賓專頁同一份、同一套母語者校對。
 - **版面**（不要改）：A1 直式三段——頁首（logo＋院校名稱，官方中英文，不翻成來訪者的語言）→ 主視覺（Welcome 放大到剛好一行、最大 132 mm，
   來訪者語言的歡迎詞是它的 40%，單位名稱最多兩行）→ 資訊區（日期、流程最多 7 段、QR）。**上半部就是合照背景**：來賓多半站在海報兩側合影，
-  名稱與 logo 都在人頭以上。主視覺的底紋是等高線（景觀規劃的語彙；`public/assets/brand/poster-terrain.svg`，`scripts/poster-terrain.py` 產生），左上留白給 Welcome。
+  名稱與 logo 都在人頭以上（主賓照片放在單位名稱底下、代替那一行人名，見上面「主賓照片」）。主視覺的底紋是等高線（景觀規劃的語彙；`public/assets/brand/poster-terrain.svg`，`scripts/poster-terrain.py` 產生），左上留白給 Welcome。
   **不縮到下限以下**（跟簡報「字級要大，寧可精簡」同一條）：名稱太長停在下限、流程超過 7 段、版面太滿，都只在上面那一列提醒。
 - **色調**：海報上每一個顏色都是 `.sheet` 上的變數，三組 `data-theme`（`tea` 暖綠／`sand` 米色／`forest` 深綠）；換色調只換變數、版面不動，要新的就加一組。
   logo 是去了白底的透明 PNG（`public/assets/brand/ghrc-logo.png`，從母簡報取出、736 px 寬）——印在 A1 上約 146 dpi，**中心有向量檔就換掉它**。
 - **字**：英文 Cambria（Windows、裝了 Office 的電腦），沒有就用站台上的 Caladea（`public/assets/fonts/`，OFL，跟 Cambria 字寬相容，版面不會跑）；
   第二語言用那台電腦的黑體（微軟正黑體＝簡報那一套、蘋方、Apple SD Gothic Neo、Hiragino）。**不從外部網域載任何東西**：
   QR 用 `public/lib/vendor/qrcode-generator.js` 畫成向量 SVG——隱私權政策列的第三方不必多一個。
-- **要重印的時候**：海報頁一列印（按鈕或 ⌘P 都算，`beforeprint`）就送 `POST /api/visits {visit_id, action:"poster", programme, qr}`，
+- **要重印的時候**：海報頁一列印（按鈕或 ⌘P 都算，`beforeprint`）就送 `POST /api/visits {visit_id, action:"poster", programme, qr, photos}`，
   **只動 `visit.poster` 這一格**（列在 `KEPT`：一般存檔帶了也不算），指紋由伺服器蓋（`lib/visit.mjs posterFingerprint`：日期、單位兩種寫法、第二語言、
-  主賓姓名與職稱；印了流程的再加上行程）。之後對不上，`staleOutputs` 多一筆 `poster`：進度線「海報 需重印」、第 7 步寫原因。
+  主賓姓名與職稱；印了流程的再加上行程；印了照片的再加上那幾張照片的 key——**沒印照片的照舊**，以前印的海報指紋不變）。之後對不上，`staleOutputs` 多一筆 `poster`：進度線「海報 需重印」、第 7 步寫原因。
   隨行名單、來訪目的這些不在海報上的欄位改了不算。**印了 QR 的海報算網址用出去了**（`isUnused`）：門口的 QR 不能掃出「找不到」。
 
 ### 4. 長期檔案與回饋下一次簡報
@@ -952,7 +983,7 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
 
 **已完成（P1–P4 最小可用系統 ＋ P5 捷徑 ＋ P6 產檔 ＋ P7 摘要／彙整）**
 
-- `public/admin.html`：最上面一個共用的「這一場」（全站同一個選擇）；訪前（貼信、簡訊／LINE 的手機截圖或上傳名單檔抽取 → 確認 → **AI 查訪客背景（可能的參訪目的）** → **通告研究室（跟老師們座談、不參觀研究室的先勾「這場是座談」；各室在支援人力表上填的分鐘自動排進行程）** → **今日流程（自動排好，平常只看；要改再點開；最上面一格「特殊狀況」寫給 AI 看；對方要報告的排在總體介紹後面）** → 自動存 → QR／.ics → **確認信（草擬、寄出或 mailto）**，**最底下列出「以前做過的參訪」**）、**簡報（網頁版簡報：打開、複製連結、每一頁的縮圖、母簡報裡沒放進來的頁；跟「這一場」無關）**、後續（動作一 簽名簿讀字、**動作二 拍名片讀成名單**、動作三 三十秒口述或一項一項打重點 → **AI 寫成完整紀錄**、動作四 當天資料放上專頁、**動作五 感謝信（含答應提供給對方的檔案與連結）**）、資料（歷次參訪、**匯入以前的參訪**、回覆、摘要、跨場次彙整、CSV、Drive）、**設定（預設值、支援人力表、外部服務狀態與「連上 Google」、老師卡片）**。登入 token 存瀏覽器，登入後收起只留「已登入／登出」。
+- `public/admin.html`：最上面一個共用的「這一場」（全站同一個選擇）；訪前（貼信、簡訊／LINE 的手機截圖或上傳名單檔抽取 → 確認 → **AI 查訪客背景（可能的參訪目的；順便到主賓的官網個人頁找海報用的照片，確認了才上海報）** → **通告研究室（跟老師們座談、不參觀研究室的先勾「這場是座談」；各室在支援人力表上填的分鐘自動排進行程）** → **今日流程（自動排好，平常只看；要改再點開；最上面一格「特殊狀況」寫給 AI 看；對方要報告的排在總體介紹後面）** → 自動存 → QR／.ics → **確認信（草擬、寄出或 mailto）**，**最底下列出「以前做過的參訪」**）、**簡報（網頁版簡報：打開、複製連結、每一頁的縮圖、母簡報裡沒放進來的頁；跟「這一場」無關）**、後續（動作一 簽名簿讀字、**動作二 拍名片讀成名單**、動作三 三十秒口述或一項一項打重點 → **AI 寫成完整紀錄**、動作四 當天資料放上專頁、**動作五 感謝信（含答應提供給對方的檔案與連結）**）、資料（歷次參訪、**匯入以前的參訪**、回覆、摘要、跨場次彙整、CSV、Drive）、**設定（預設值、支援人力表、外部服務狀態與「連上 Google」、老師卡片）**。登入 token 存瀏覽器，登入後收起只留「已登入／登出」。
 - `public/index.html`：專屬網址 `/<visit_id>`；整頁一種語言（預設英文，`?ui=zh` 換中文；ko／ja 來賓才另外附他們的語言）；流程（參訪當天標出「現在」；研究室參訪底下一間一行、各自的時段）、當天資料（PDF／合照／連結，有才顯示）、五間老師卡片（303 只列陳惠美；有 email 才顯示聯絡方式）、備援按鍵，最後是三個回應項目（請益措辭、一句話就好；名字可以不填，「不具名送出」2026-11-02 拿掉了）。留信箱那一格 2026-10-23 整格拿掉了（見「約定」的「來賓端依階段換措辭」）。進場動畫與 hover 尊重 `prefers-reduced-motion`。
 - `public/deck.html`：**網頁版簡報 `/deck`**——每一場同一份；圖與影片在 `public/assets/deck/<版本>/`、頁序在 `public/data/deck.json`，由 `scripts/web-deck/build.mjs` 在 GitHub Actions 上從 Drive 的母簡報產生（見「架構決定」的「網頁版簡報」）。
 - `public/visits.html`：**來訪紀錄 `/visits`**——已經來過的每一場（日期、單位、來訪人員、交流重點、去了哪幾間）＋同一張世界地圖，首頁的「來訪單位」連過來（見「約定」的「中心首頁」）。
@@ -960,8 +991,8 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
 - `public/privacy.html`：**隱私權政策 `/privacy`**——Google 的同意畫面要發布成正式版時 Branding 頁要填的那一個連結，也是寫給來賓看的（見「約定」的「隱私權政策」）。
 - `public/center.html`：**中心首頁 `/`**——中心簡介、三大任務、沿革、國際平台、來訪單位（世界地圖）、外部肯定、組織架構、五間研究室（卡片，各連到 `/lab/<房號>`）、聯絡；字在 `public/data/center.json`（見「約定」的「中心首頁」）。
 - `netlify/functions/*.mts`：`visits` `extract` `research`（訪前功課） `plan` `letter` `respond` `signbook` `cards`（訪客名片） `transcribe` `summary` `media` `materials` `translate` `master` `draft`（暫存還沒交出去的東西） `session`（登入） `google-auth`（連上 Google：Drive、名單試算表、寄信共用的授權） `extract-background`／`plan-background`／`research-background`／`letter-background`／`summary-background`／`signbook-background`／`transcribe-background`／`record-background`（完整紀錄）／`cards-background`／`translate-background`／`geo-background`／`import-background`／`visit-list-background`（**跑得久的 AI 一律走背景函式**，見 `netlify/lib/jobs.mts`；`geo` 查訪客地圖上各單位在哪裡；`import` 讀以前的參訪名單；`visit-list` 讀 Google 試算表名單裡新加的列）`drive` `drive-sync-background`（自動備份）；**五支排程**（`export const config = { schedule }`，都走 `requireCron`：Netlify 排程器的 `{next_run}` 或 ADMIN_TOKEN 才打得動）
-  `rota`（支援人力表，各研究室自己填）； `labphotos`（研究室照片：研究室的人用支援人力表那把鑰匙上傳，照片庫只給後台）； `visitor-map`（**公開**：中心首頁的來訪單位地圖，只有單位、位置與來過幾次）； `import`（匯入以前的參訪名單：預覽與寫入，規則在 `lib/import.mjs`）； `visit-log`（**公開**：`/visits` 來訪紀錄頁；admin 用 POST 改公開說明與「不公開」）；
-  `drive-cron`（兩點，備份補漏）／`summary-cron`（一點，自己產一頁摘要）／`reminder-cron`（每十五分鐘，後續提醒）／`visit-list-cron`（每十五分鐘，名單有人加了列就讀進來）／`extract-sweep-cron`（每小時，清掉讀信抽取沒讀成的截圖）； `visit-list`（參訪名單的 Google 試算表：連上、看一次、現在就讀）；`media` 對 `materials/` 開頭的 key 公開（來賓端直接連），其餘要 token；共用在 `netlify/lib/`（store／ai／http／data／types／files／jobs／mail／history／drive／cdn／visitlist／staged）。`extract` 接受上傳檔（**一個一個先上傳**，工作裡只帶 key，見功能 1 的「申請也會是簡訊、LINE 的手機截圖」）：.docx／.xlsx／.pptx／.csv／.txt 在 `files.mts` 轉純文字（UTF-8 失敗退 Big5），PDF、照片與手機截圖以 document／image block 直接交給 Claude；.doc／.xls 不支援。
+  `rota`（支援人力表，各研究室自己填）； `labphotos`（研究室照片：研究室的人用支援人力表那把鑰匙上傳，照片庫只給後台）； `guest-photos`（海報用的主賓照片：用這張、上傳、貼網址、拿掉，寫 `visit.guest_photos`）； `visitor-map`（**公開**：中心首頁的來訪單位地圖，只有單位、位置與來過幾次）； `import`（匯入以前的參訪名單：預覽與寫入，規則在 `lib/import.mjs`）； `visit-log`（**公開**：`/visits` 來訪紀錄頁；admin 用 POST 改公開說明與「不公開」）；
+  `drive-cron`（兩點，備份補漏）／`summary-cron`（一點，自己產一頁摘要）／`reminder-cron`（每十五分鐘，後續提醒）／`visit-list-cron`（每十五分鐘，名單有人加了列就讀進來）／`extract-sweep-cron`（每小時，清掉讀信抽取沒讀成的截圖，與還沒存成一場時查到、沒人用的候選照片）； `visit-list`（參訪名單的 Google 試算表：連上、看一次、現在就讀）；`media` 對 `materials/` 開頭的 key 公開（來賓端直接連），其餘要 token；共用在 `netlify/lib/`（store／ai／http／data／types／files／jobs／mail／history／drive／cdn／visitlist／staged／guestphotos）。`extract` 接受上傳檔（**一個一個先上傳**，工作裡只帶 key，見功能 1 的「申請也會是簡訊、LINE 的手機截圖」）：.docx／.xlsx／.pptx／.csv／.txt 在 `files.mts` 轉純文字（UTF-8 失敗退 Big5），PDF、照片與手機截圖以 document／image block 直接交給 Claude；.doc／.xls 不支援。
 - 資料層 `netlify/lib/store.mts`：`file`（本機）、`blobs`（Netlify 預設）、`sheets`（Google Sheet，服務帳戶）。回覆在 `lib/visit.mjs sanitizeResponse` 整理：帶 `anonymous: true` 的（以前專頁上有「不具名送出」，舊版的分頁還送得出來）姓名、email 清空、時間只留日期，後端不補回。
 - `public/lib/pptx.mjs`（網頁版簡報的建置也用它：認頁、清封面、目錄、更正、照片比例）：母簡報子集化核心（選頁重排、複製頁、逐字取代、流程表填值、第二語言換字、QR 頁、清孤兒、驗證），零 Node 相依，瀏覽器與 CLI 共用；`cli/lib/pptx.mjs` 只是注入 jszip／xmldom 的 Node 入口；`cli/deck.mjs` 加上 QR（qrcode 套件）與 PDF（LibreOffice）。`--inspect`、`--dump`、`--validate`。
 - `scripts/slim-master.py`：抽影片成海報＋連結、縮圖、清媒體。`scripts/make-world.mjs`：訪客地圖的陸地輪廓與國家落點（`public/data/world.json`），加第三個參數（1:50m）另外產放大用的細海岸線（`world-detail.json`）。畫地圖的是 `public/lib/worldmap.mjs`（後台「資料」分頁、中心首頁、`/deck` 的地圖頁共用）。
@@ -992,7 +1023,7 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
   （一句話、簡介、專長、設備、學經歷、論文、照片、`confirmed`）存在資料層的 `labs.json`，讀的時候疊上去。
   站台上的後台寫不進 repo，而老師要修自己那一句話不該走 GitHub——**待確認事項 1 因此不必再等程式改版**。
   按「改回原稿」就把那一間的覆寫刪掉。`confirmed=false` 時介紹頁最底下標明「這一段是草稿」；
-  照片存 `labs/<房號>/<ts>.jpg`（**公開**，`/api/media` 對 `labs/` 與 `materials/` 開放，名片、簽名簿、研究室照片庫（`labphotos/`）仍要 token），
+  照片存 `labs/<房號>/<ts>.jpg`（**公開**，`/api/media` 對 `labs/` 與 `materials/` 開放，名片、簽名簿、研究室照片庫（`labphotos/`）、海報用的主賓照片（`guestphotos/`）仍要 token），
   上傳前在瀏覽器縮到長邊 800px（照片牆 1600px）。
 - **照片有兩種：老師本人一張（`photo`）＋介紹頁的照片牆（`photos[]`，一張一個圖說）**。
   值有三種寫法，三個頁面同一套判斷：`assets/labs/<房號>/<檔名>`（repo 裡的站台檔，跟 `labs.json` 一起進版控）、
@@ -1057,7 +1088,7 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
     （含中心成立前的成果）、參訪規則與名額。那些是那一場的簡報內容，不是中心的門面。
 - **隱私權政策 `/privacy`**（`public/privacy.html`，`netlify.toml` 一條轉址，排在 `/*` 前面）：Google 的 OAuth 同意畫面
   要發布成「正式版」（不然 refresh token 七天就失效），Branding 頁一定要填首頁與隱私權政策的連結。它同時是寫給來賓看的：
-  系統拿了哪些資料（往來信件與信裡提到要安排的事、主辦端寫的特殊狀況、公開的專業資訊、名片、簽名簿、照片（含各研究室傳進照片庫的，只有中心同仁看得到）、主持人口述、回覆（具名的照名單填入 email；名字可以不寫，但不再說「可以不具名」））、做什麼用、
+  系統拿了哪些資料（往來信件與信裡提到要安排的事、主辦端寫的特殊狀況、公開的專業資訊、**歡迎海報用的主賓照片**（只讀對方單位的官方網站、確認過才用；伺服器連的網域不固定，`npm test` 另外查這一段兩種語言都寫了）、名片、簽名簿、照片（含各研究室傳進照片庫的，只有中心同仁看得到）、主持人口述、回覆（具名的照名單填入 email；名字可以不寫，但不再說「可以不具名」））、做什麼用、
   公開頁上會出現什麼（合照也會附在寄給那一場來賓的感謝信裡）、交給哪些服務處理（Netlify、Google、Anthropic、OpenAI）、Google 的兩個權限（`drive.file`、`gmail.send`）
   只做什麼，以及 Google 要的 Limited Use 那一句。中英兩份在同一個檔、一次只顯示一種（跟首頁同一套：預設英文、`?ui=zh`、
   `ghrc-ui-lang`）；沒有 JavaScript 時是英文（Google 看的是那一份）。這一頁本身不從別的伺服器載東西（沒有 Tailwind CDN）。
@@ -1119,7 +1150,7 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
   **不要再讓任何分頁自己長一個參訪下拉。**
 - **沒有「存檔」這個動作**：訪前分頁任何欄位改動都會在 1.2 秒後自己存（`scheduleSave`／`saveVisit`），
   AI 抽取、查背景做完也各存一次。畫面上只有一行「已存 14:32」與「刪掉這一場」。
-  建錯的那一場就刪掉：`DELETE /api/visits?id=`，順手清掉這一場自己的檔案（簽名簿、口述、名片、當天資料）；
+  建錯的那一場就刪掉：`DELETE /api/visits?id=`，順手清掉這一場自己的檔案（簽名簿、口述、名片、當天資料、海報用的主賓照片）；
   **已經有來賓回覆、或感謝信已經寄出去的不給刪**（那不是我們的東西）；**有研究室傳上來的照片也不給刪**（照片庫是大家拍的，傳錯場的先移過去）。Drive 上的備份也不動。
 - **還沒交出去的東西也自己存**（`/api/draft`，存在媒體庫 `drafts/<visit_id|new>.json`）：後台幾個最花時間打的方框
   ——貼進來的 email、打好的逐字稿、手改過還沒寄出的信件、**還沒有單位名稱（算不出 visit_id、存不成一場）的整份表單**
@@ -1181,7 +1212,7 @@ Netlify Functions 放 Claude API 與 Whisper 的呼叫，金鑰用 Netlify 環�
     因為官方附的本機伺服器讀的時候不給版本號、條件寫入也不是一次完成的，測不出「同時存」；
     同一支假伺服器上以前的寫法確實會掉格子（對照組），所以「全部留下來」不是運氣。
 - **一般存檔只寫後台表單管的欄位，別的端點寫的帶了也不算**：`POST /api/visits` 是整筆覆寫，但後台表單管不到的欄位
-  （`summary`／`summary_at`／`reminders`／`drive`／`cards`／`signbook`／`dictation`／`letters`／`materials`／`status`／`wrapup`／`imported`／`poster`／`lab_photos`／`briefing_moved_at`，
+  （`summary`／`summary_at`／`reminders`／`drive`／`cards`／`signbook`／`dictation`／`letters`／`materials`／`status`／`wrapup`／`imported`／`poster`／`lab_photos`／`briefing_moved_at`／`guest_photos`，
   `visits.mts` 的 `KEPT`）**一律沿用伺服器上那一份，body 帶什麼都不算**；新的一場就從空的開始（拿別場的整份當底建一場，
   也不會把那一場的信件與檔案 key 帶過來——不然刪掉這一場會連那一場的照片、簽名簿一起刪）。要改這幾格就走寫它的那一支端點；
   「本次沒有」走 `POST /api/visits {visit_id, action:"wrapup", na}`（只動這一格）。

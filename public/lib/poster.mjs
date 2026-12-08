@@ -85,12 +85,46 @@ function programmeL2(block, lang, i18n) {
   return kind ? String(i18n?.[lang]?.[`kind_${kind}`] || "") : "";
 }
 
+/** 人名比對用：小寫、拿掉空白與標點（「A-Young (Cindy) Lee」→「ayoungcindylee」）。 */
+const compactName = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** 姓名拆成字，每一個字只留字母數字（「A-Young (Cindy) Lee」→ ayoung、cindy、lee）；一個字母的不算。 */
+const nameWords = (s) => String(s || "").normalize("NFKC").toLowerCase().split(/[\s,·・()（）/]+/).map((w) => w.replace(/[^\p{L}\p{N}]+/gu, "")).filter((w) => w.length >= 2);
+
+/**
+ * 是不是同一個人（名單上的名字 vs 照片記的名字）：整串一樣（大小寫、空白、標點不算），或名字拆開來、
+ * 字少的那一份每一個字都在另一份裡（「A-Young Lee」＝「A-Young (Cindy) Lee」＝「Prof. A-Young Lee」）。
+ * 只有一個字的名字（中日韓的名字、只寫姓）只認整串一樣——太容易撞到別人。
+ */
+export function samePerson(a, b) {
+  const ca = compactName(a), cb = compactName(b);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+  const wa = nameWords(a), wb = nameWords(b);
+  if (wa.length < 2 || wb.length < 2) return false;
+  const [few, many] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  return few.every((w) => many.includes(w));
+}
+
+/**
+ * 海報上印的那幾位：名單上標「主賓」、有名字的人；四位以上只印前兩位（後面寫「and N colleagues」，
+ * 跟簡報封面同一個寫法，寧可少寫也不縮字）。海報用的照片也只找這幾位（research-background、/api/guest-photos）。
+ */
+export function posterPeople(guests) {
+  const leads = (Array.isArray(guests) ? guests : []).filter((g) => g && g.role === "lead" && String(g.name || "").trim());
+  return leads.length > 3 ? leads.slice(0, 2) : leads;
+}
+
+/** 這個人要上海報的照片（`visit.guest_photos`：主辦端在第 3 步按了「用這張」或上傳的）；沒有就 null。 */
+export function photoFor(name, photos) {
+  return (Array.isArray(photos) ? photos : []).find((p) => p && p.key && samePerson(p.name, name)) || null;
+}
+
 /**
  * 一場參訪 → 海報內容。
  * @param {object} visit  visits 表的一筆（org、guests、date、language、programme、itinerary、page_url）
  * @param {object} i18n   public/data/i18n.json
  * @returns {{lang:string, welcome:{en:string,l2:string}, programmeTitle:{en:string,l2:string}, caption:{en:string,l2:string},
- *   org:{en:string,l2:string,lang:string}, people:Array<{name:string,title:string,lang:string}>, more:{count:number,en:string,l2:string},
+ *   org:{en:string,l2:string,lang:string}, people:Array<{name:string,title:string,lang:string,photo:{key:string,w:number,h:number}|null}>, more:{count:number,en:string,l2:string},
  *   date:string, programme:Array<{time:string,en:string,l2:string,place_en:string,place_l2:string}>, qr_url:string,
  *   warnings:Array<{zh:string,en:string}>}}
  */
@@ -119,9 +153,12 @@ export function posterContent(visit, i18n) {
 
   // 主賓（名單上標「主賓」的人）；四位以上寫前兩位＋「and N colleagues」（跟簡報封面同一個寫法，寧可少寫也不縮字）
   const leads = (Array.isArray(v.guests) ? v.guests : []).filter((g) => g && g.role === "lead" && String(g.name || "").trim());
-  const all = leads.map((g) => ({ name: String(g.name).trim(), title: String(g.title || "").trim(), lang: scriptLang(g.name, lang) }));
-  const people = all.length > 3 ? all.slice(0, 2) : all;
-  const moreCount = all.length - people.length;
+  // photo：主辦端確認過、要上海報的那一張（沒有就 null；海報上的主賓**都有**照片才放照片，見 poster.html）
+  const people = posterPeople(leads).map((g) => {
+    const p = photoFor(g.name, v.guest_photos);
+    return { name: String(g.name).trim(), title: String(g.title || "").trim(), lang: scriptLang(g.name, lang), photo: p ? { key: String(p.key), w: Number(p.w) || 0, h: Number(p.h) || 0 } : null };
+  });
+  const moreCount = leads.length - people.length;
   const more = {
     count: moreCount,
     en: moreCount ? `and ${moreCount} colleagues` : "",

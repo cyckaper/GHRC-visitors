@@ -71,6 +71,27 @@ export interface LabPhoto {
   published?: string;
 }
 
+/** 一位主賓要上海報的照片（`visit.guest_photos`）。by：found＝訪前功課在官網找到的、upload＝主辦端上傳的、link＝主辦端貼的圖片網址。 */
+export interface GuestPhoto {
+  name: string;
+  key: string;
+  /** 照片所在的網頁（官網的個人頁；上傳的沒有） */
+  page?: string;
+  /** 圖片原本的網址（上傳的沒有） */
+  src?: string;
+  w: number;
+  h: number;
+  by: "found" | "upload" | "link";
+  at: string;
+}
+
+/** 訪前功課找到的候選照片（`visit.background.photos`）：海報上的每一位主賓一筆，候選最多三張，主辦端在第 3 步挑。 */
+export interface GuestPhotoCandidates {
+  name: string;
+  page: string;
+  candidates: { key: string; src: string; w: number; h: number }[];
+}
+
 export interface Visit {
   visit_id: string;
   date: string; // YYYY-MM-DD
@@ -102,7 +123,10 @@ export interface Visit {
   /** 訪前功課（/api/research）：AI 查過的公開資料與可能的參訪目的，給主辦端看的，不對外。 */
   background?: {
     org_profile: string;
-    people: { name: string; note: string }[];
+    /** profile_url：他在所屬單位官方網站上的個人頁（AI 查到才有；海報用的照片從這一頁找） */
+    people: { name: string; note: string; profile_url?: string }[];
+    /** 海報用的主賓照片：查完從官方個人頁找到的候選（netlify/lib/guestphotos.mts），主辦端在第 3 步挑了才上海報 */
+    photos?: GuestPhotoCandidates[];
     purposes: string[];
     rooms: { room: string; why: string }[];
     prepare: string[];
@@ -121,6 +145,11 @@ export interface Visit {
   lab_photos?: LabPhoto[];
   /** 總體介紹從 302 搬到 301 的時間（netlify/lib/migrations.mts 寫的；之後舊畫面送回來的 302 不算） */
   briefing_moved_at?: string;
+  /**
+   * 歡迎海報上的主賓照片：主辦端在第 3 步按了「用這張」（訪前功課查到的候選）、上傳或貼網址的那一張。
+   * **只有 /api/guest-photos 在寫**（visits.mts 的 KEPT）。照名字對人（public/lib/poster.mjs samePerson／photoFor）。
+   */
+  guest_photos?: GuestPhoto[];
   materials: Materials;
   // skip=true：這場不用簡報，只口頭介紹（後台「簡報」分頁勾的）
   // skip=true：這場不用簡報；fingerprint＝產檔那一刻的行程指紋（行程之後改了就知道這份 .pptx 是舊的）
@@ -164,7 +193,7 @@ export interface Visit {
    * 歡迎海報（A1，`/poster.html?visit=`）最後一次輸出：印了流程沒、印了 QR 沒，與當時的海報指紋（伺服器蓋，
    * `lib/visit.mjs posterFingerprint`）。之後對不上，`staleOutputs` 就說「需要重印」。只有 `action:"poster"` 在寫。
    */
-  poster?: { printed_at?: string; programme?: boolean; qr?: boolean; fingerprint?: string };
+  poster?: { printed_at?: string; programme?: boolean; qr?: boolean; photos?: boolean; fingerprint?: string };
   /** 自動提醒（reminder-cron）：後續提醒寄出的時間與收件者，一場只寄一次。 */
   reminders?: { wrapup_sent_at?: string; wrapup_to?: string };
   /** Google Drive 備份（/api/drive）：這場參訪在 Drive 上的資料夾。 */

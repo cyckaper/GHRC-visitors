@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { posterContent, posterLang, writtenIn, roomRange, BRIEFING_ROOM } from "../public/lib/poster.mjs";
-import { DEFAULT_BRIEFING_LOCATION } from "../lib/visit.mjs";
+import { posterContent, posterLang, writtenIn, roomRange, BRIEFING_ROOM, samePerson, posterPeople, photoFor } from "../public/lib/poster.mjs";
+import { DEFAULT_BRIEFING_LOCATION, posterFingerprint, staleOutputs } from "../lib/visit.mjs";
 
 const i18n = JSON.parse(readFileSync("public/data/i18n.json", "utf8"));
 
@@ -39,7 +39,7 @@ test("對方的名稱不翻譯：當地語名稱不是那個語言的字就不�
 test("主賓：名單上標主賓的人；四位以上寫前兩位加「and N colleagues」，跟簡報封面同一個寫法", () => {
   const g = (name, role = "lead", title = "") => ({ name, title, role });
   const one = posterContent({ language: "en", guests: [g("Simon Kilbane", "lead", "Programme Director"), g("Jane Doe", "member")] }, i18n);
-  assert.deepEqual(one.people, [{ name: "Simon Kilbane", title: "Programme Director", lang: "en" }], "隨行的人不上海報");
+  assert.deepEqual(one.people, [{ name: "Simon Kilbane", title: "Programme Director", lang: "en", photo: null }], "隨行的人不上海報");
   assert.equal(one.more.count, 0);
   const many = posterContent({ language: "ko", guests: [g("김민수"), g("이서연"), g("박지훈"), g("최유진")] }, i18n);
   assert.equal(many.people.length, 2);
@@ -94,4 +94,38 @@ test("總體介紹預設在哪一間：海報、後台、伺服器三邊同一�
   assert.equal((admin.match(/const BRIEFING_ROOM = "(\d{3})";/) || [])[1], DEFAULT_BRIEFING_LOCATION);
   assert.ok(!/location: "30\d"/.test(admin), "後台新的一場不寫死房號，一律用 BRIEFING_ROOM");
   assert.ok(admin.includes(`placeholder="地點 ${DEFAULT_BRIEFING_LOCATION}"`) && admin.includes(`空白就是 ${DEFAULT_BRIEFING_LOCATION}`), "表上的提示也跟著寫同一間");
+});
+
+test("主賓照片：照名字對人（大小寫、標點、多寫的英文名、敬稱都不算），海報上印哪幾位就只找那幾位", () => {
+  assert.ok(samePerson("A-Young (Cindy) Lee", "A-Young Lee"), "多寫了英文名");
+  assert.ok(samePerson("Prof. Simon Kilbane", "simon kilbane"), "敬稱、大小寫");
+  assert.ok(samePerson("Lee A-Young", "A-Young Lee"), "姓名順序");
+  assert.ok(!samePerson("Jane Doe", "John Doe"), "只有姓一樣不算");
+  assert.ok(!samePerson("Lee", "A-Young Lee"), "只寫姓不算——太容易撞到別人");
+  assert.ok(samePerson("陳惠美", "陳 惠美") && !samePerson("陳惠美", "陳惠"), "中文名字整串比");
+  const g = (name, role = "lead") => ({ name, role, title: "" });
+  assert.deepEqual(posterPeople([g("A"), g("B", "member"), g("C")]).map((x) => x.name), ["A", "C"], "只有主賓");
+  assert.deepEqual(posterPeople([g("A"), g("B"), g("C"), g("D")]).map((x) => x.name), ["A", "B"], "四位以上只印前兩位（照片也只找這兩位）");
+  const photos = [{ name: "A-Young Lee", key: "guestphotos/2026-12-16-konkuk/found-abc.jpg", w: 360, h: 480 }];
+  assert.equal(photoFor("A-Young (Cindy) Lee", photos)?.key, photos[0].key);
+  assert.equal(photoFor("Chia-Ching Wu", photos), null);
+
+  const visit = { language: "ko", guests: [{ ...g("A-Young (Cindy) Lee"), title: "Research Professor" }, g("Chia-Ching Wu", "member")], guest_photos: photos };
+  const c = posterContent(visit, i18n);
+  assert.deepEqual(c.people.map((p) => p.photo), [{ key: photos[0].key, w: 360, h: 480 }], "確認過的那一張跟著人走");
+  assert.equal(posterContent({ ...visit, guest_photos: [] }, i18n).people[0].photo, null);
+});
+
+test("海報指紋：印了照片的，換了照片要重印；沒印照片的照舊（以前印的那幾張不會突然變成要重印）", () => {
+  const base = { date: "2026-12-16", org: { name: "Konkuk University" }, language: "ko", guests: [{ name: "A-Young Lee", role: "lead", title: "Research Professor" }], guest_photos: [{ name: "A-Young Lee", key: "guestphotos/x/found-1.jpg", w: 300, h: 400 }] };
+  const plain = posterFingerprint(base, false);
+  assert.equal(plain, posterFingerprint({ ...base, guest_photos: [] }, false), "沒印照片：照片換了不影響");
+  assert.equal(plain, JSON.stringify(["2026-12-16", "Konkuk University", "", "ko", ["A-Young Lee|Research Professor"], ""]), "跟以前的寫法一模一樣");
+  const printed = { ...base, poster: { printed_at: "2026-12-10T02:00:00Z", photos: true, fingerprint: posterFingerprint(base, false, true) } };
+  assert.deepEqual(staleOutputs(printed), []);
+  const swapped = { ...printed, guest_photos: [{ name: "A-Young Lee", key: "guestphotos/x/up-2.jpg", w: 900, h: 1200 }] };
+  const stale = staleOutputs(swapped);
+  assert.equal(stale.length, 1);
+  assert.match(stale[0].why, /照片/);
+  assert.equal(staleOutputs({ ...swapped, poster: { ...printed.poster, photos: false, fingerprint: plain } }).length, 0, "沒印照片的海報：換照片不必重印");
 });

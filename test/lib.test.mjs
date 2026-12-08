@@ -516,7 +516,8 @@ test("隱私權政策 /privacy：每一個外部服務、每一個 Google 權限
   // 程式連到哪裡，就要點名是誰：多接一個外部服務，這一頁要跟著改
   const dirs = ["netlify/functions", "netlify/lib"];
   const code = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".mts")).map((f) => readFileSync(`${d}/${f}`, "utf8"))).join("\n");
-  const PROVIDERS = [[/(^|\.)(google|googleapis)\.com$/, "Google"], [/(^|\.)openai\.com$/, "OpenAI"], [/(^|\.)anthropic\.com$/, "Anthropic"], [/(^|\.)netlify\.com$/, "Netlify"], [/^visit\.healsdesign\.org$/, ""]];
+  // .invalid 是保留給測試的網域（RFC 2606）：AI_MOCK 的假網站（netlify/lib/guestphotos.mts），正式站不會連
+  const PROVIDERS = [[/(^|\.)(google|googleapis)\.com$/, "Google"], [/(^|\.)openai\.com$/, "OpenAI"], [/(^|\.)anthropic\.com$/, "Anthropic"], [/(^|\.)netlify\.com$/, "Netlify"], [/^visit\.healsdesign\.org$/, ""], [/\.invalid$/, ""]];
   const named = new Set(["Netlify"]); // 站台本身就在 Netlify 上
   if (/@anthropic-ai\/sdk/.test(code)) named.add("Anthropic");
   for (const host of new Set([...code.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1].toLowerCase()))) {
@@ -540,6 +541,13 @@ test("隱私權政策 /privacy：每一個外部服務、每一個 Google 權限
   assert.match(langs[0][1], /screenshots themselves are deleted.*never read.*within two hours/);
   assert.match(langs[1][1], /截圖[\s\S]*電話/, "中文：截圖與電話");
   assert.match(langs[1][1], /截圖本身讀完就刪掉.*沒讀成的.*兩小時內/);
+  // 歡迎海報的主賓照片：伺服器會到對方單位的官方網站找照片（網域不固定，上面那一關抓不到）——要寫出來，也要寫確認過才用
+  if (/findGuestPhotos/.test(code)) {
+    assert.match(langs[0][1], /official website[\s\S]*photo|photo[\s\S]*official website/i, "英文：到官方網站找主賓照片");
+    assert.match(langs[0][1], /confirm/i, "英文：主辦端確認過才用");
+    assert.match(langs[1][1], /官方網站[\s\S]*照片|照片[\s\S]*官方網站/, "中文：到官方網站找主賓照片");
+    assert.match(langs[1][1], /確認/, "中文：主辦端確認過才用");
+  }
 });
 
 test("座談的場次：總體介紹 → 座談、沒有研究室參訪；換成座談時研究室參訪的時間給座談；支援人力表與通告五間都問", () => {

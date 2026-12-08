@@ -111,6 +111,25 @@ try {
     await page.click("#deleteBtn");
     await page.waitForFunction((n) => document.querySelectorAll("#visitSelect option").length === n, before, { timeout: 30000 });
   }
+  // 還沒存成一場（日期空著）就按「AI 擬通告」：不再說「請先選一場參訪」，而是說缺哪一格、跳過去；填好日期、
+  // 自己存成一場之後接著把通告擬出來（實際回報：「都已經在進行參訪的分析了，他怎麼還會要我選一場參訪」——
+  // 那天早上讀了三次信、查了兩次背景，日期一直空著，一場都沒建成）
+  {
+    const before = await page.locator("#visitSelect option").count();
+    await page.fill("#date", ""); // 自己打的新的一場預設是今天；讀信讀不到哪一天的那一份是空的
+    await page.fill("#orgName", "Undated University");
+    await page.waitForFunction(() => /還缺參訪日期/.test(document.getElementById("saveInfo").textContent), null, { timeout: 15000 });
+    check(true, "an unsaved visit says in the top bar what is still missing before it can be saved");
+    await page.click("#noticeBtn");
+    await page.waitForFunction(() => /還缺參訪日期/.test(document.getElementById("flash").textContent), null, { timeout: 15000 });
+    check(!/請先選一場參訪/.test(await page.textContent("#flash")) && (await page.evaluate(() => document.activeElement?.id)) === "date", "“AI draft notice” on an unsaved visit says the date is missing and jumps to it — not “choose a visit first”");
+    await page.fill("#date", "2099-05-06");
+    await page.waitForFunction(() => document.getElementById("noticeBody").value.length > 0, null, { timeout: 60000 });
+    check((await page.locator("#visitSelect option").count()) === before + 1 && /^2099-05-06-/.test(await page.inputValue("#visitSelect")), "…and once the date is in, the visit saves itself and the notice is drafted without clicking again");
+    page.once("dialog", (d) => d.accept());
+    await page.click("#deleteBtn");
+    await page.waitForFunction((n) => document.querySelectorAll("#visitSelect option").length === n, before, { timeout: 30000 });
+  }
 
   await page.click('[data-tab="pre"]');
   await page.fill("#emailText", `Dear Prof. Chang,\n\nWe would like to visit on ${VISIT_DATE} at 10:00. My colleague Jane Doe <jane@uwa.edu.au> joins me.\n\nSimon Kilbane, University of Western Australia\nsimon@uwa.edu.au`);
@@ -197,6 +216,15 @@ try {
   check(true, "researching the visitors runs in the background instead of holding the request open");
   await page.waitForFunction(() => document.querySelectorAll("#background li").length > 0, null, { timeout: 90000 });
   check((await page.textContent("#background")).includes("可能的參訪目的"), "the background card lists the likely purposes of the visit once it finishes");
+  // 查背景時順便到主賓的官網個人頁找照片（AI_MOCK 指到 test/fixtures/web 的假網站）：列在第 3 步，按「用這張」才上海報
+  await page.waitForFunction(() => document.querySelectorAll("#guestPhotos [data-photo-use]").length === 2, null, { timeout: 30000 });
+  check(await page.isVisible("#guestPhotosBox") && /fixture\.invalid/.test(await page.textContent("#guestPhotos")), "background research also finds the principal guest's photos on their official page, and says where they came from");
+  check(/還沒有/.test(await page.textContent("#posterPhotos")), "…and the poster step says the photo is still missing until one is confirmed");
+  await page.click("#guestPhotos [data-photo-use]");
+  await page.waitForFunction(() => document.querySelectorAll("#guestPhotos .gp-pick img").length === 1, null, { timeout: 20000 });
+  const withPhoto = (await (await fetch(`${base}/api/visits?id=${VID}`, { headers: { authorization: "Bearer e2e-token" } })).json()).visit;
+  check(withPhoto.guest_photos?.length === 1 && withPhoto.guest_photos[0].by === "found" && withPhoto.guest_photos[0].w === 360, "“use this one” puts that photo on the visit for the poster");
+  check(/都有了/.test(await page.textContent("#posterPhotos")), "…and step 7 says every principal guest has a photo");
   check(!/跑在背景|背景函式/.test(await page.textContent("#tab-pre")), "the pre-visit tab explains waits in plain words, not in terms of how the server is built");
 
   // 顏色：研究室用那一間的顏色，值來自 public/data/labs.json（不是抄在頁面裡的第二份）
@@ -1589,10 +1617,20 @@ try {
   check(/600mm 847mm/.test(await poster.textContent("#page-size")), "…3 mm bleed makes the page 600 × 847 mm");
   await poster.selectOption("#opt-theme", "sand");
   check((await poster.getAttribute("#sheet", "data-theme")) === "sand", "…and the colour scheme switches");
+  // 主賓照片：第 3 步確認過的那一張，照它自己的比例（不裁、不壓扁），代替那一行人名
+  check(!(await poster.isHidden("#portraits")) && (await poster.isHidden("#people")) && (await poster.$eval("#portraits img", (img) => img.complete && img.naturalWidth === 360)), "the poster shows the principal guest's confirmed photo in place of the plain line of names");
+  const shape = await poster.$eval("#portraits img", (img) => parseFloat(getComputedStyle(img).width) / parseFloat(getComputedStyle(img).height));
+  check(Math.abs(shape - 360 / 480) < 0.01, `…keeping the photo's own proportions (${shape.toFixed(3)})`);
+  check((await poster.textContent("#portraits")).includes(visitNow.guests.find((g) => g.role === "lead").name), "…with the name under it");
+  await poster.click("#opt-photos");
+  check((await poster.isHidden("#portraits")) && !(await poster.isHidden("#people")), "turning photos off goes back to the line of names");
+  await poster.click("#opt-photos");
+  await poster.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 15000 });
   await poster.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   await poster.waitForFunction(() => /上次輸出/.test(document.getElementById("status").textContent), null, { timeout: 15000 });
   const printedVisit = (await (await fetch(`${base}/api/visits?id=${VID}`, { headers: { authorization: "Bearer e2e-token" } })).json()).visit;
   check(!!printedVisit.poster?.printed_at && !!printedVisit.poster?.fingerprint, "printing the poster records it on the visit (so a later change can say ‘reprint’)");
+  check(printedVisit.poster?.photos === true, "…including that it was printed with the guest photos (changing a photo later means reprinting)");
 
   check(errors.length === 0, `no page errors (${errors.join(" | ")})`);
   console.log("\nSMOKE OK");
